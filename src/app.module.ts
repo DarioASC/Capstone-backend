@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/core';
+import { Module } from '@nestjs/common'; // <--- Cambia '@nestjs/core' por '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -9,11 +9,11 @@ import { AppService } from './app.service';
       type: 'mysql',
       host: 'localhost',
       port: 3306,
-      username: 'root', // Tu usuario de MySQL local (por defecto es root)
-      password: '',     // Tu contraseña (en XAMPP suele estar vacía)
-      database: 'pdgr_db', // El nombre de la base de datos que creaste
+      username: 'root',
+      password: 'root',
+      database: 'sride_db', // o el nombre que le hayas puesto a tu BD
       entities: [],
-      synchronize: true, // ¡Útil en desarrollo! Crea las tablas automáticamente
+      synchronize: true,
     }),
   ],
   controllers: [AppController],
