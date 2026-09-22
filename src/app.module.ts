@@ -1,7 +1,9 @@
-import { Module } from '@nestjs/common'; // <--- Cambia '@nestjs/core' por '@nestjs/common'
+import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { Estructura } from './estructuras/estructura.entity';
+import { EstructurasModule } from './estructuras/estructuras.module';
 
 @Module({
   imports: [
@@ -11,10 +13,11 @@ import { AppService } from './app.service';
       port: 3306,
       username: 'root',
       password: 'root',
-      database: 'sride_db', // o el nombre que le hayas puesto a tu BD
-      entities: [],
+      database: 'sride_db',
+      entities: [Estructura],
       synchronize: true,
     }),
+    EstructurasModule,
   ],
   controllers: [AppController],
   providers: [AppService],
