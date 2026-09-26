@@ -49,4 +49,34 @@ export class UsuariosService {
       nombre: usuario.nombre
     };
   }
+  // Agregar al final de UsuariosService
+  async validarUsuarioGoogle(perfil: any) {
+    const email = perfil.emails[0].value;
+    const nombre = perfil.displayName;
+    const googleId = perfil.id;
+
+    let usuario = await this.usuarioRepository.findOne({ where: { email } });
+
+    if (!usuario) {
+      // Si no existe, lo registramos automáticamente usando sus datos de Google
+      usuario = this.usuarioRepository.create({
+        nombre: nombre,
+        email: email,
+        google_id: googleId,
+        rol: 'admin' // O el rol que prefieras
+      });
+      await this.usuarioRepository.save(usuario);
+    } else if (!usuario.google_id) {
+      // Si ya existía con contraseña, le vinculamos su cuenta de Google
+      usuario.google_id = googleId;
+      await this.usuarioRepository.save(usuario);
+    }
+
+    // Generamos el Token idéntico al del Login tradicional
+    const payload = { sub: usuario.id, email: usuario.email, rol: usuario.rol };
+    return {
+      access_token: await this.jwtService.signAsync(payload),
+      nombre: usuario.nombre
+    };
+  }
 }

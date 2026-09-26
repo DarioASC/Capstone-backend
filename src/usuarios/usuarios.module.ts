@@ -4,7 +4,7 @@ import { JwtModule } from '@nestjs/jwt'; // <--- Importar
 import { Usuario } from './usuario.entity';
 import { UsuariosService } from './usuarios.service';
 import { UsuariosController } from './usuarios.controller';
-
+import { GoogleStrategy } from './google.strategy';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Usuario]),
@@ -15,7 +15,7 @@ import { UsuariosController } from './usuarios.controller';
       signOptions: { expiresIn: '8h' }, // El token durará 8 horas
     })
   ],
-  providers: [UsuariosService],
+  providers: [UsuariosService, GoogleStrategy],
   controllers: [UsuariosController],
   exports: [UsuariosService]
 })
