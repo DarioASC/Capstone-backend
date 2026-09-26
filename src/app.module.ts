@@ -2,10 +2,17 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+
+// 1. Entidades
 import { Estructura } from './estructuras/estructura.entity';
+import { Usuario } from './usuarios/usuario.entity';
+import { Empresa } from './empresas/empresa.entity';
+import { TipoEstructura } from './tipos-estructura/tipo-estructura.entity';
+import { Inspeccion } from './inspecciones/inspeccion.entity'; 
+
+// 2. Módulos
 import { EstructurasModule } from './estructuras/estructuras.module';
-import { Usuario } from './usuarios/usuario.entity'; // <--- 1. Importamos la nueva entidad
-import { UsuariosModule } from './usuarios/usuarios.module'; // <--- 2. Importamos el nuevo módulo
+import { UsuariosModule } from './usuarios/usuarios.module';
 
 @Module({
   imports: [
@@ -14,13 +21,18 @@ import { UsuariosModule } from './usuarios/usuarios.module'; // <--- 2. Importam
       host: 'localhost',
       port: 3306,
       username: 'root',
-      password: 'root',
-      database: 'sride_db',
-      entities: [Estructura, Usuario], // <--- 3. Agregamos Usuario al arreglo de entidades
-      synchronize: true,
+      password: 'root',      // Tu contraseña correcta
+      database: 'sride_db',  // Tu base de datos original
+      
+      // 3. Agregamos TODAS las entidades al arreglo
+      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion],
+      
+      synchronize: true, 
     }),
+    
+    // 4. Cargamos tus módulos funcionales
     EstructurasModule,
-    UsuariosModule, // <--- 4. Agregamos el módulo de usuarios aquí
+    UsuariosModule,
   ],
   controllers: [AppController],
   providers: [AppService],

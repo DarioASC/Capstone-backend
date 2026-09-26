@@ -1,23 +1,37 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Empresa } from '../empresas/empresa.entity';
+import { TipoEstructura } from '../tipos-estructura/tipo-estructura.entity';
 
 @Entity('estructuras')
 export class Estructura {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ length: 100 })
+  @Column({ length: 150 })
   nombre: string;
 
-  @Column({ length: 50 })
-  tipo: string;
+  // Reemplazamos el string por una relación a TipoEstructura
+  @ManyToOne(() => TipoEstructura, tipo => tipo.estructuras, { nullable: true })
+  @JoinColumn({ name: 'tipo_estructura_id' })
+  tipo_estructura: TipoEstructura;
 
-  // Usamos tipo 'decimal' para guardar coordenadas exactas
-  @Column('decimal', { precision: 10, scale: 8, nullable: true })
+  @Column('decimal', { precision: 10, scale: 8 })
   latitud: number;
 
-  @Column('decimal', { precision: 11, scale: 8, nullable: true })
+  @Column('decimal', { precision: 11, scale: 8 })
   longitud: number;
 
-  @Column({ name: 'estado_riesgo', length: 50, default: 'Sin Riesgo' })
+  @Column({ length: 50, default: 'Sin Riesgo' })
   estado_riesgo: string;
+
+  // Seguridad: La estructura ahora pertenece a una empresa
+  @ManyToOne(() => Empresa, empresa => empresa.estructuras, { nullable: true })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
+
+  @CreateDateColumn()
+  fecha_creacion: Date;
+
+  @UpdateDateColumn()
+  fecha_actualizacion: Date;
 }

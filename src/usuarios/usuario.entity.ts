@@ -1,4 +1,12 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Empresa } from '../empresas/empresa.entity';
+
+// Enum para emular el comportamiento de Microsoft Entra ID (Member vs Guest)
+export enum TipoUsuario {
+  INTERNO = 'INTERNO',                   // Staff de tu aplicación (Desarrolladores, Soporte)
+  EXTERNO_CLIENTE = 'EXTERNO_CLIENTE',   // Usuario regular de la empresa que contrata
+  EXTERNO_INVITADO = 'EXTERNO_INVITADO'  // Auditor o contratista temporal (Guest)
+}
 
 @Entity('usuarios')
 export class Usuario {
@@ -8,17 +16,36 @@ export class Usuario {
   @Column({ length: 100 })
   nombre: string;
 
-  @Column({ unique: true }) // El correo no se puede repetir
+  @Column({ unique: true })
   email: string;
 
-  // Es nullable (opcional) porque si el usuario entra con Google, no tendrá contraseña local
   @Column({ nullable: true })
   password_hash: string;
 
-  // Es nullable porque si el usuario se registra con correo normal, no tendrá ID de Google
   @Column({ nullable: true })
   google_id: string;
 
-  @Column({ default: 'admin' }) // Por ahora le daremos rol admin por defecto
+  // --- NUEVA LÓGICA DE ROLES Y TIPOS (Estilo Entra ID) ---
+  @Column({ type: 'enum', enum: TipoUsuario, default: TipoUsuario.EXTERNO_CLIENTE })
+  tipo_usuario: TipoUsuario;
+
+  @Column({ default: 'usuario_estandar' }) // El rol específico dentro de su tipo (ej: admin, inspector)
   rol: string;
+
+  // --- NUEVA LÓGICA DE PRIVACIDAD (Legislación Chilena) ---
+  @Column({ default: false })
+  acepta_terminos: boolean;
+
+  @Column({ type: 'timestamp', nullable: true })
+  fecha_aceptacion_terminos: Date; // Crucial para auditorías legales
+
+  @ManyToOne(() => Empresa, empresa => empresa.usuarios, { nullable: true })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
+
+  @CreateDateColumn()
+  fecha_creacion: Date;
+
+  @UpdateDateColumn()
+  fecha_actualizacion: Date;
 }
