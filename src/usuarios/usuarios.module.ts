@@ -5,6 +5,7 @@ import { Usuario } from './usuario.entity';
 import { UsuariosService } from './usuarios.service';
 import { UsuariosController } from './usuarios.controller';
 import { GoogleStrategy } from './google.strategy';
+import { JwtStrategy } from './jwt.strategy';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Usuario]),
@@ -15,7 +16,11 @@ import { GoogleStrategy } from './google.strategy';
       signOptions: { expiresIn: '8h' }, // El token durará 8 horas
     })
   ],
-  providers: [UsuariosService, GoogleStrategy],
+  // JwtStrategy existía como archivo pero nunca estaba registrada como
+  // provider: sin esto, AuthGuard('jwt') falla porque Passport no conoce
+  // ninguna estrategia llamada 'jwt', y RolesGuard/TiposGuard nunca llegan
+  // a ejecutarse de verdad.
+  providers: [UsuariosService, GoogleStrategy, JwtStrategy],
   controllers: [UsuariosController],
   exports: [UsuariosService]
 })

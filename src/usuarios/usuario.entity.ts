@@ -29,8 +29,10 @@ export class Usuario {
   @Column({ type: 'enum', enum: TipoUsuario, default: TipoUsuario.EXTERNO_CLIENTE })
   tipo_usuario: TipoUsuario;
 
-  @Column({ default: 'usuario_estandar' }) // El rol específico dentro de su tipo (ej: admin, inspector)
-  rol: string;
+  // El rol específico dentro de su tipo (ej: admin, inspector).
+  // Solo aplica a INTERNO y EXTERNO_INVITADO; EXTERNO_CLIENTE va sin rol (null).
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  rol: string | null;
 
   // --- NUEVA LÓGICA DE PRIVACIDAD (Legislación Chilena) ---
   @Column({ default: false })
