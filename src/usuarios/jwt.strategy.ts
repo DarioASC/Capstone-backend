@@ -14,6 +14,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: any) {
     // Esto inyecta el { id, email, rol } en la variable request.user de cada petición
-    return { userId: payload.sub, email: payload.email, rol: payload.rol };
+    return { userId: payload.sub, email: payload.email, rol: payload.rol, tipo_usuario: payload.tipo_usuario};
   }
 }

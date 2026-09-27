@@ -13,6 +13,7 @@ import { Inspeccion } from './inspecciones/inspeccion.entity';
 // 2. Módulos
 import { EstructurasModule } from './estructuras/estructuras.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
+import { EmpresasModule } from './empresas/empresas.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { UsuariosModule } from './usuarios/usuarios.module';
     // 4. Cargamos tus módulos funcionales
     EstructurasModule,
     UsuariosModule,
+    EmpresasModule,
   ],
   controllers: [AppController],
   providers: [AppService],

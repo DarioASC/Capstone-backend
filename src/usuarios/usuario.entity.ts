@@ -37,7 +37,7 @@ export class Usuario {
   acepta_terminos: boolean;
 
   @Column({ type: 'timestamp', nullable: true })
-  fecha_aceptacion_terminos: Date; // Crucial para auditorías legales
+  fecha_aceptacion_terminos: Date | null; // Crucial para auditorías legales
 
   @ManyToOne(() => Empresa, empresa => empresa.usuarios, { nullable: true })
   @JoinColumn({ name: 'empresa_id' })

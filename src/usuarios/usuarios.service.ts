@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Usuario } from './usuario.entity';
+import { Usuario, TipoUsuario } from './usuario.entity';
 import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
 
@@ -14,17 +14,22 @@ export class UsuariosService {
   ) {}
 
   // 1. FUNCIÓN DE REGISTRO
-  async registrar(datos: any) {
-    const saltRounds = 10;
-    const passwordEncriptada = await bcrypt.hash(datos.password, saltRounds);
+  async registrar(usuarioDto: any) {
+    // 1. Encriptamos la contraseña obligatoriamente
+    const hashedPassword = await bcrypt.hash(usuarioDto.password, 10);
 
+    // 2. Creamos el usuario asignando la contraseña al campo correcto (password_hash)
     const nuevoUsuario = this.usuarioRepository.create({
-      nombre: datos.nombre,
-      email: datos.email,
-      password_hash: passwordEncriptada,
-      rol: 'admin'
+      nombre: usuarioDto.nombre,
+      email: usuarioDto.email,
+      password_hash: hashedPassword, // <--- Aquí está la corrección clave
+      acepta_terminos: usuarioDto.acepta_terminos,
+      fecha_aceptacion_terminos: usuarioDto.acepta_terminos ? new Date() : null,
+      rol: 'inspector', // o 'usuario_estandar'
+      tipo_usuario: TipoUsuario.EXTERNO_CLIENTE 
     });
 
+    // 3. Guardamos en la base de datos
     return this.usuarioRepository.save(nuevoUsuario);
   }
 
