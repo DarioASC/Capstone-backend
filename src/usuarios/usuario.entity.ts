@@ -35,6 +35,11 @@ export class Usuario {
   rol: string | null;
 
   // --- NUEVA LÓGICA DE PRIVACIDAD (Legislación Chilena) ---
+  // Baja lógica (RF07): un usuario desactivado no puede iniciar sesión ni usar
+  // un token que ya tenía emitido, pero su historial queda intacto para trazabilidad.
+  @Column({ default: true })
+  activo: boolean;
+
   @Column({ default: false })
   acepta_terminos: boolean;
 

@@ -1,9 +1,19 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Usuario, TipoUsuario } from './usuario.entity';
 import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
+
+// Roles que puede tener un usuario INTERNO o EXTERNO_INVITADO (según el ERS).
+export const ROLES_VALIDOS = ['admin', 'supervisor', 'inspector'];
+const LARGO_MIN_PASSWORD_ADMIN = 8;
 
 @Injectable()
 export class UsuariosService {
@@ -12,6 +22,30 @@ export class UsuariosService {
     private usuarioRepository: Repository<Usuario>,
     private jwtService: JwtService
   ) {}
+
+  // Nunca devolvemos password_hash ni google_id al frontend: solo indicamos
+  // con qué método(s) puede entrar la cuenta.
+  private aVista(u: Usuario) {
+    const { password_hash, google_id, ...resto } = u;
+    return { ...resto, con_password: !!password_hash, con_google: !!google_id };
+  }
+
+  // Regla del modelo tipo Entra ID:
+  //  - EXTERNO_CLIENTE  -> SIN rol (null)
+  //  - INTERNO / EXTERNO_INVITADO -> CON rol (uno de ROLES_VALIDOS)
+  // Devuelve el rol ya normalizado o lanza 400 si la combinación es inválida.
+  private validarTipoYRol(tipo: TipoUsuario, rol: string | null | undefined): string | null {
+    if (!Object.values(TipoUsuario).includes(tipo)) {
+      throw new BadRequestException('Tipo de usuario inválido.');
+    }
+    if (tipo === TipoUsuario.EXTERNO_CLIENTE) {
+      return null;
+    }
+    if (!rol || !ROLES_VALIDOS.includes(rol)) {
+      throw new BadRequestException(`Los usuarios Internos e Invitados requieren un rol válido (${ROLES_VALIDOS.join(', ')}).`);
+    }
+    return rol;
+  }
 
   // 1. FUNCIÓN DE REGISTRO
   async registrar(usuarioDto: any) {
@@ -25,15 +59,15 @@ export class UsuariosService {
     const nuevoUsuario = this.usuarioRepository.create({
       nombre: usuarioDto.nombre,
       email: usuarioDto.email,
-      password_hash: hashedPassword, // <--- Aquí está la corrección clave
+      password_hash: hashedPassword,
       acepta_terminos: usuarioDto.acepta_terminos,
       fecha_aceptacion_terminos: usuarioDto.acepta_terminos ? new Date() : null,
       rol: null,
-      tipo_usuario: TipoUsuario.EXTERNO_CLIENTE 
+      tipo_usuario: TipoUsuario.EXTERNO_CLIENTE
     });
 
     // 3. Guardamos en la base de datos
-    return this.usuarioRepository.save(nuevoUsuario);
+    return this.aVista(await this.usuarioRepository.save(nuevoUsuario));
   }
 
   // 1.b CREACIÓN DE USUARIOS CORPORATIVOS (Interno / Externo Invitado)
@@ -42,28 +76,104 @@ export class UsuariosService {
   // (INTERNO) o auditores/contratistas temporales (EXTERNO_INVITADO).
   // Ambos tipos SÍ requieren un rol (ej: 'admin', 'inspector', 'supervisor').
   async crearUsuarioCorporativo(dto: any) {
+    // OJO: usamos 400 (BadRequest) y no 401: el interceptor del frontend cierra
+    // la sesión ante cualquier 401, y un error de validación no debe desloguear al admin.
     if (dto.tipo_usuario !== TipoUsuario.INTERNO && dto.tipo_usuario !== TipoUsuario.EXTERNO_INVITADO) {
-      throw new UnauthorizedException('Este método solo crea usuarios Internos o Invitados. Para clientes, usa el registro público.');
+      throw new BadRequestException('Este método solo crea usuarios Internos o Invitados. Para clientes, usa el registro público.');
     }
-    if (!dto.rol) {
-      throw new UnauthorizedException('Los usuarios Internos e Invitados requieren un rol (ej: admin, inspector, supervisor).');
+    const rol = this.validarTipoYRol(dto.tipo_usuario, dto.rol);
+
+    if (!dto.nombre?.trim() || !dto.email?.trim()) {
+      throw new BadRequestException('Nombre y correo son obligatorios.');
+    }
+    if (!dto.password || dto.password.length < LARGO_MIN_PASSWORD_ADMIN) {
+      throw new BadRequestException(`La contraseña debe tener al menos ${LARGO_MIN_PASSWORD_ADMIN} caracteres.`);
+    }
+    const existente = await this.usuarioRepository.findOne({ where: { email: dto.email.trim() } });
+    if (existente) {
+      throw new ConflictException('Ya existe un usuario con ese correo.');
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
     const nuevoUsuario = this.usuarioRepository.create({
-      nombre: dto.nombre,
-      email: dto.email,
+      nombre: dto.nombre.trim(),
+      email: dto.email.trim(),
       password_hash: hashedPassword,
       tipo_usuario: dto.tipo_usuario,
-      rol: dto.rol,
+      rol,
       // Un admin dando de alta a otro miembro del equipo asume la
       // responsabilidad del tratamiento de datos en su nombre.
       acepta_terminos: true,
       fecha_aceptacion_terminos: new Date()
     });
 
-    return this.usuarioRepository.save(nuevoUsuario);
+    return this.aVista(await this.usuarioRepository.save(nuevoUsuario));
+  }
+
+  // 1.c LISTAR USUARIOS (RF07 - Leer)
+  async listar() {
+    const usuarios = await this.usuarioRepository.find({ order: { id: 'ASC' } });
+    return usuarios.map(u => this.aVista(u));
+  }
+
+  // 1.d ACTUALIZAR USUARIO (RF07 - Actualizar)
+  // Permite cambiar nombre, tipo, rol, estado (activo) y, opcionalmente, la contraseña.
+  // El correo no se modifica (es el identificador y el vínculo con Google).
+  // `adminId` es el usuario que hace el cambio: se le impide dejarse a sí mismo
+  // sin acceso (desactivarse o quitarse el rol), para que siempre quede al menos un admin.
+  async actualizar(id: number, dto: any, adminId: number) {
+    const usuario = await this.usuarioRepository.findOne({ where: { id } });
+    if (!usuario) {
+      throw new NotFoundException('Usuario no encontrado.');
+    }
+    const esElMismo = usuario.id === adminId;
+
+    if (dto.nombre !== undefined) {
+      if (!String(dto.nombre).trim()) {
+        throw new BadRequestException('El nombre no puede estar vacío.');
+      }
+      usuario.nombre = String(dto.nombre).trim();
+    }
+
+    const nuevoTipo = dto.tipo_usuario ?? usuario.tipo_usuario;
+    const nuevoRol = dto.rol !== undefined ? dto.rol : usuario.rol;
+    const rolFinal = this.validarTipoYRol(nuevoTipo, nuevoRol);
+
+    if (esElMismo && (nuevoTipo !== usuario.tipo_usuario || rolFinal !== usuario.rol)) {
+      throw new BadRequestException('No puedes cambiar tu propio tipo de cuenta ni tu rol. Pídeselo a otro administrador.');
+    }
+    usuario.tipo_usuario = nuevoTipo;
+    usuario.rol = rolFinal;
+
+    if (dto.activo !== undefined) {
+      if (esElMismo && dto.activo === false) {
+        throw new BadRequestException('No puedes desactivar tu propia cuenta.');
+      }
+      usuario.activo = !!dto.activo;
+    }
+
+    if (dto.password) {
+      if (dto.password.length < LARGO_MIN_PASSWORD_ADMIN) {
+        throw new BadRequestException(`La contraseña debe tener al menos ${LARGO_MIN_PASSWORD_ADMIN} caracteres.`);
+      }
+      usuario.password_hash = await bcrypt.hash(dto.password, 10);
+    }
+
+    return this.aVista(await this.usuarioRepository.save(usuario));
+  }
+
+  // 1.e DESACTIVAR USUARIO (RF07 - baja lógica, no se borra la fila)
+  async desactivar(id: number, adminId: number) {
+    if (id === adminId) {
+      throw new BadRequestException('No puedes desactivar tu propia cuenta.');
+    }
+    const usuario = await this.usuarioRepository.findOne({ where: { id } });
+    if (!usuario) {
+      throw new NotFoundException('Usuario no encontrado.');
+    }
+    usuario.activo = false;
+    return this.aVista(await this.usuarioRepository.save(usuario));
   }
 
   // 2. FUNCIÓN DE LOGIN
@@ -74,10 +184,20 @@ export class UsuariosService {
       throw new UnauthorizedException('Correo o contraseña incorrectos');
     }
 
-    const passwordValida = await bcrypt.compare(datos.password, usuario.password_hash);
+    // Cuentas creadas solo con Google no tienen password_hash: bcrypt.compare
+    // fallaría con un error 500 en vez de un 401 limpio.
+    const passwordValida = usuario.password_hash
+      ? await bcrypt.compare(datos.password, usuario.password_hash)
+      : false;
     
     if (!passwordValida) {
       throw new UnauthorizedException('Correo o contraseña incorrectos');
+    }
+
+    // Se revisa DESPUÉS de validar la contraseña para no revelar a un tercero
+    // si una cuenta existe/está desactivada sin conocer sus credenciales.
+    if (!usuario.activo) {
+      throw new UnauthorizedException('Tu cuenta está desactivada. Contacta a un administrador.');
     }
 
     const payload = { sub: usuario.id, email: usuario.email, rol: usuario.rol, tipo_usuario: usuario.tipo_usuario };
@@ -110,6 +230,9 @@ export class UsuariosService {
         fecha_aceptacion_terminos: null
       });
       await this.usuarioRepository.save(usuario);
+    } else if (!usuario.activo) {
+      // Cuenta dada de baja por un administrador: no emitimos token.
+      return { cuentaDesactivada: true };
     } else if (!usuario.google_id) {
       // Si ya existía con contraseña, le vinculamos su cuenta de Google
       usuario.google_id = googleId;

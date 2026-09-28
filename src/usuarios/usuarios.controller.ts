@@ -1,8 +1,7 @@
-import { Controller, Post, Body, Get, UseGuards, Req, Res } from '@nestjs/common';
+import { Controller, Post, Body, Get, Put, Delete, Param, ParseIntPipe, UseGuards, Req, Res } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { UsuariosService } from './usuarios.service';
-import { RolesGuard } from '../auth/roles.guard';
-import { Roles } from '../auth/roles.decorator';
+import { SoloAdminInterno } from '../auth/admin-interno.decorator';
 
 @Controller('usuarios')
 export class UsuariosController {
@@ -11,13 +10,35 @@ export class UsuariosController {
   @Post('registro')
   registrarUsuario(@Body() body: any) { return this.usuariosService.registrar(body); }
 
-  // Solo un usuario logueado con rol 'admin' puede dar de alta personal
-  // Interno o Invitados (RF-07 Gestión de Usuarios y Roles).
+  // --- GESTIÓN DE USUARIOS (RF-07) ---
+  // Todas estas rutas exigen: token válido + tipo INTERNO + rol 'admin'.
+
+  // Alta de personal Interno o Invitados.
   @Post('corporativo')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('admin')
+  @SoloAdminInterno()
   crearUsuarioCorporativo(@Body() body: any) {
     return this.usuariosService.crearUsuarioCorporativo(body);
+  }
+
+  // Listado de todas las cuentas (sin contraseñas ni ids de Google).
+  @Get()
+  @SoloAdminInterno()
+  listar() {
+    return this.usuariosService.listar();
+  }
+
+  // Edita nombre, tipo, rol, estado (activo) o contraseña.
+  @Put(':id')
+  @SoloAdminInterno()
+  actualizar(@Param('id', ParseIntPipe) id: number, @Body() body: any, @Req() req: any) {
+    return this.usuariosService.actualizar(id, body, req.user.userId);
+  }
+
+  // Baja lógica: la cuenta queda desactivada pero no se borra.
+  @Delete(':id')
+  @SoloAdminInterno()
+  desactivar(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.usuariosService.desactivar(id, req.user.userId);
   }
 
   @Post('login')
@@ -41,7 +62,12 @@ export class UsuariosController {
   @Get('google/callback')
   @UseGuards(AuthGuard('google'))
   googleAuthRedirect(@Req() req: any, @Res() res: any) { // <-- Cambio explícito a : any
-    
+
+    // Cuenta dada de baja por un administrador: no hay token, volvemos al login con aviso.
+    if (req.user?.cuentaDesactivada) {
+      return res.redirect('http://localhost:4200/login?error=cuenta-desactivada');
+    }
+
     // Al declarar req como any, ya podemos acceder directamente a req.user
     const token = req.user?.access_token;
     const nombre = req.user?.nombre;
