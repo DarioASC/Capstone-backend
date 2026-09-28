@@ -18,6 +18,7 @@ import { EstructurasModule } from './estructuras/estructuras.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { EmpresasModule } from './empresas/empresas.module';
 import { InspeccionesModule } from './inspecciones/inspecciones.module';
+import { TiposEstructuraModule } from './tipos-estructura/tipos-estructura.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { InspeccionesModule } from './inspecciones/inspecciones.module';
     UsuariosModule,
     EmpresasModule,
     InspeccionesModule,
+    TiposEstructuraModule,
   ],
   controllers: [AppController],
   providers: [AppService],

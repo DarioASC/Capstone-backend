@@ -4,6 +4,13 @@ import { TipoEstructura } from '../tipos-estructura/tipo-estructura.entity';
 import { Alerta } from '../alertas/alerta.entity';
 import { Inspeccion } from '../inspecciones/inspeccion.entity';
 
+// MySQL devuelve los DECIMAL como texto ("-33.45000000"). Este transformer los
+// convierte a número para que la API entregue latitud/longitud como number.
+const decimalANumero = {
+  to: (valor: number) => valor,
+  from: (valor: string | null) => (valor === null ? null : parseFloat(valor)),
+};
+
 @Entity('estructuras')
 export class Estructura {
   @PrimaryGeneratedColumn()
@@ -17,14 +24,18 @@ export class Estructura {
   @JoinColumn({ name: 'tipo_estructura_id' })
   tipo_estructura: TipoEstructura;
 
-  @Column('decimal', { precision: 10, scale: 8 })
+  @Column('decimal', { precision: 10, scale: 8, transformer: decimalANumero })
   latitud: number;
 
-  @Column('decimal', { precision: 11, scale: 8 })
+  @Column('decimal', { precision: 11, scale: 8, transformer: decimalANumero })
   longitud: number;
 
   @Column({ length: 50, default: 'Sin Riesgo' })
   estado_riesgo: string;
+
+  // Baja lógica (RF06): false = dada de baja, sigue existiendo para el historial.
+  @Column({ default: true })
+  activo: boolean;
 
   // Seguridad: La estructura ahora pertenece a una empresa
   @ManyToOne(() => Empresa, empresa => empresa.estructuras, { nullable: true })

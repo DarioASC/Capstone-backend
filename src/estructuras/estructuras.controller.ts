@@ -18,20 +18,20 @@ export class EstructurasController {
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number): Promise<Estructura | null> {
+  findOne(@Param('id', ParseIntPipe) id: number): Promise<Estructura> {
     return this.service.findOne(id);
   }
 
   @Post()
-  create(@Body() data: Partial<Estructura>): Promise<Estructura> {
+  create(@Body() data: any): Promise<Estructura> {
     return this.service.create(data);
   }
 
   @Put(':id')
   update(
     @Param('id', ParseIntPipe) id: number,
-    @Body() data: Partial<Estructura>,
-  ): Promise<Estructura | null> {
+    @Body() data: any,
+  ): Promise<Estructura> {
     return this.service.update(id, data);
   }
 
