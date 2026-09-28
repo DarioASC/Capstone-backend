@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Inspeccion } from './inspeccion.entity';
+import { Estructura } from '../estructuras/estructura.entity';
 import { InspeccionesService } from './inspecciones.service';
 import { InspeccionesController } from './inspecciones.controller';
+import { AlmacenamientoModule } from '../almacenamiento/almacenamiento.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Inspeccion])],
+  // Estructura: para validar que la estructura inspeccionada exista y esté activa.
+  imports: [TypeOrmModule.forFeature([Inspeccion, Estructura]), AlmacenamientoModule],
   controllers: [InspeccionesController],
   providers: [InspeccionesService],
   exports: [InspeccionesService],
