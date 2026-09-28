@@ -9,11 +9,15 @@ import { Usuario } from './usuarios/usuario.entity';
 import { Empresa } from './empresas/empresa.entity';
 import { TipoEstructura } from './tipos-estructura/tipo-estructura.entity';
 import { Inspeccion } from './inspecciones/inspeccion.entity'; 
+import { Umbral } from './umbrales/umbral.entity';
+import { Alerta } from './alertas/alerta.entity';
+import { Diagnostico } from './diagnosticos/diagnostico.entity';
 
 // 2. Módulos
 import { EstructurasModule } from './estructuras/estructuras.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { EmpresasModule } from './empresas/empresas.module';
+import { InspeccionesModule } from './inspecciones/inspecciones.module';
 
 @Module({
   imports: [
@@ -26,7 +30,7 @@ import { EmpresasModule } from './empresas/empresas.module';
       database: 'sride_db',  // Tu base de datos original
       
       // 3. Agregamos TODAS las entidades al arreglo
-      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion],
+      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico],
       
       synchronize: true, 
     }),
@@ -35,6 +39,7 @@ import { EmpresasModule } from './empresas/empresas.module';
     EstructurasModule,
     UsuariosModule,
     EmpresasModule,
+    InspeccionesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

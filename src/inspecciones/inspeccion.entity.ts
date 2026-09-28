@@ -1,6 +1,7 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToOne, JoinColumn, CreateDateColumn } from 'typeorm';
 import { Usuario } from '../usuarios/usuario.entity';
 import { Estructura } from '../estructuras/estructura.entity';
+import { Diagnostico } from '../diagnosticos/diagnostico.entity';
 
 export enum EstadoInspeccion {
   PENDIENTE = 'PENDIENTE',
@@ -18,7 +19,7 @@ export class Inspeccion {
   @JoinColumn({ name: 'usuario_id' })
   usuario: Usuario;
 
-  @ManyToOne(() => Estructura)
+  @ManyToOne(() => Estructura, estructura => estructura.inspecciones)
   @JoinColumn({ name: 'estructura_id' })
   estructura: Estructura;
 
@@ -31,4 +32,8 @@ export class Inspeccion {
   // Uso de ENUM para estandarizar estados
   @Column({ type: 'enum', enum: EstadoInspeccion, default: EstadoInspeccion.PENDIENTE })
   estado_procesamiento: EstadoInspeccion;
+
+  // Resultado de la IA (1:1). Es null mientras la inspección no ha sido procesada.
+  @OneToOne(() => Diagnostico, diagnostico => diagnostico.inspeccion)
+  diagnostico: Diagnostico | null;
 }

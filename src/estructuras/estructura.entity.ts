@@ -1,6 +1,8 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 import { Empresa } from '../empresas/empresa.entity';
 import { TipoEstructura } from '../tipos-estructura/tipo-estructura.entity';
+import { Alerta } from '../alertas/alerta.entity';
+import { Inspeccion } from '../inspecciones/inspeccion.entity';
 
 @Entity('estructuras')
 export class Estructura {
@@ -28,6 +30,14 @@ export class Estructura {
   @ManyToOne(() => Empresa, empresa => empresa.estructuras, { nullable: true })
   @JoinColumn({ name: 'empresa_id' })
   empresa: Empresa;
+
+  // Alertas climáticas emitidas para esta estructura (RF01)
+  @OneToMany(() => Alerta, alerta => alerta.estructura)
+  alertas: Alerta[];
+
+  // Historial de inspecciones de esta estructura (RF10)
+  @OneToMany(() => Inspeccion, inspeccion => inspeccion.estructura)
+  inspecciones: Inspeccion[];
 
   @CreateDateColumn()
   fecha_creacion: Date;
