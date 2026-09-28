@@ -1,8 +1,14 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, ParseIntPipe, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { EstructurasService } from './estructuras.service';
 import { Estructura } from './estructura.entity';
 
+// Antes este controller no tenía ningún guard: cualquiera con Postman podía
+// leer/crear/editar/borrar estructuras sin sesión, aunque el frontend
+// exigiera login para llegar a la pantalla. AuthGuard('jwt') exige un token
+// válido (emitido por /usuarios/login o /usuarios/google) en cada petición.
 @Controller('estructuras')
+@UseGuards(AuthGuard('jwt'))
 export class EstructurasController {
   constructor(private readonly service: EstructurasService) {}
 
