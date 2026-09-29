@@ -7,6 +7,9 @@ import { Usuario } from '../usuarios/usuario.entity';
 import { NivelDano } from '../diagnosticos/diagnostico.entity';
 import { AlmacenamientoService } from '../almacenamiento/almacenamiento.service';
 import { detectarTipoImagen, mimePorClave } from '../almacenamiento/tipo-imagen';
+import { GeminiService } from '../gemini/gemini.service';
+import { Diagnostico } from '../diagnosticos/diagnostico.entity';
+import { Logger } from '@nestjs/common';
 
 // Lo mínimo que usamos del archivo que entrega multer (memoria).
 export interface ArchivoSubido {
@@ -26,8 +29,13 @@ export class InspeccionesService {
     private repo: Repository<Inspeccion>,
     @InjectRepository(Estructura)
     private estructurasRepo: Repository<Estructura>,
+    @InjectRepository(Diagnostico)
+    private diagnosticosRepo: Repository<Diagnostico>,
     private almacenamiento: AlmacenamientoService,
+    private gemini: GeminiService,
   ) {}
+
+  private readonly logger = new Logger(InspeccionesService.name);
 
   // Nunca devolvemos la entidad tal cual (Usuario incluye password_hash) ni la
   // clave interna del archivo: solo indicamos si hay foto y se pide por su endpoint.
@@ -158,6 +166,39 @@ export class InspeccionesService {
     };
   }
 
+  // ---------- Análisis automático con IA (RF04) ----------
+
+  private async procesarConIA(inspeccionId: number): Promise<void> {
+    const inspeccion = await this.repo.findOne({ where: { id: inspeccionId } });
+    if (!inspeccion?.imagen_url) return;
+
+    inspeccion.estado_procesamiento = EstadoInspeccion.PROCESANDO;
+    await this.repo.save(inspeccion);
+
+    try {
+      const buffer = await this.almacenamiento.leerBuffer(inspeccion.imagen_url);
+      const mime = mimePorClave(inspeccion.imagen_url);
+      const resultado = await this.gemini.analizarFoto(buffer, mime);
+
+      // create() en vez de un objeto literal: así TypeORM sabe que es una fila NUEVA
+      // y hace INSERT (con save() a secas, un objeto con forma de Diagnostico pero sin
+      // id podría interpretarse mal si la relación ya trae datos cacheados).
+      const diagnostico = this.diagnosticosRepo.create({
+        inspeccion,
+        nivel_dano: resultado.nivel_dano,
+        payload_ia_json: resultado.payload_ia_json,
+      });
+      await this.diagnosticosRepo.save(diagnostico);
+
+      inspeccion.estado_procesamiento = EstadoInspeccion.COMPLETADO;
+      await this.repo.save(inspeccion);
+    } catch (error) {
+      this.logger.error(`Gemini no pudo analizar la inspección ${inspeccionId}`, error as Error);
+      inspeccion.estado_procesamiento = EstadoInspeccion.ERROR;
+      await this.repo.save(inspeccion);
+    }
+  }
+
   // ---------- Crear inspección con fotografía (RF03) ----------
 
   async crear(usuarioId: number, estructuraId: any, archivo?: ArchivoSubido) {
@@ -188,7 +229,21 @@ export class InspeccionesService {
         estado_procesamiento: EstadoInspeccion.PENDIENTE,
       });
       const guardada = await this.repo.save(nueva);
-      return this.findOne(guardada.id);
+      // Se arma la respuesta ANTES de lanzar el análisis en segundo plano:
+      // si no, hay una carrera y a veces la respuesta llega mostrando ya
+      // "PROCESANDO" en lugar de "PENDIENTE", según qué promesa gane.
+      const vista = await this.findOne(guardada.id);
+
+      // RF04: el análisis se dispara en segundo plano y NO se espera aquí.
+      // La persona que sube la foto recibe la respuesta al instante (estado
+      // PENDIENTE); el resultado de la IA llega segundos después. El .catch
+      // es obligatorio: sin él, un rechazo de esta promesa "flotante" tumbaría
+      // el proceso de Node entero (unhandledRejection), no solo esta petición.
+      this.procesarConIA(guardada.id).catch(error =>
+        this.logger.error(`Fallo inesperado procesando inspección ${guardada.id}`, error),
+      );
+
+      return vista;
     } catch (error) {
       // Si falló el registro en la base, no dejamos la foto huérfana en el disco.
       await this.almacenamiento.eliminar(clave);

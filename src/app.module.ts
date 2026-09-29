@@ -28,7 +28,7 @@ import { TiposEstructuraModule } from './tipos-estructura/tipos-estructura.modul
       port: 3306,
       username: 'root',
       password: 'root',      // Tu contraseña correcta
-      database: 'sride_db',  // Tu base de datos original
+      database: 'srife_db',  // Tu base de datos original
       
       // 3. Agregamos TODAS las entidades al arreglo
       entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico],

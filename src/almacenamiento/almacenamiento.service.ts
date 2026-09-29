@@ -35,6 +35,16 @@ export class AlmacenamientoService implements OnModuleInit {
     return clave;
   }
 
+  // Lee el archivo completo en memoria: lo usa GeminiService para enviarlo a la IA.
+  // Las fotos las limita InspeccionesService a 10 MB, así que esto no compromete memoria.
+  async leerBuffer(clave: string): Promise<Buffer> {
+    try {
+      return await fs.readFile(this.ruta(clave));
+    } catch {
+      throw new NotFoundException('El archivo de la fotografía no está disponible.');
+    }
+  }
+
   async abrir(clave: string): Promise<ReadStream> {
     const ruta = this.ruta(clave);
     try {

@@ -7,10 +7,12 @@ import { UsuariosService } from './usuarios.service';
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   constructor(private usuariosService: UsuariosService) {
     super({
-      // OJO: Estas claves son de prueba. Tendrás que crear las tuyas en Google Cloud Console.
-      clientID: '128441299807-hed3lddmkijv1lb9j2uajqqegn14rnnc.apps.googleusercontent.com', 
-      clientSecret: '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',
-      callbackURL: 'http://localhost:3000/usuarios/google/callback',
+      // La librería exige un string no vacío o el backend completo no arranca
+      // (no solo falla el login). Con un placeholder, la app arranca igual y
+      // solo falla si alguien de verdad intenta usar "Continuar con Google".
+      clientID: process.env.GOOGLE_CLIENT_ID || 'no-configurado',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET || 'no-configurado',
+      callbackURL: process.env.GOOGLE_CALLBACK_URL ?? 'http://localhost:3000/usuarios/google/callback',
       scope: ['email', 'profile'],
     });
   }
