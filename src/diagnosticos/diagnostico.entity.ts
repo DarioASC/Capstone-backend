@@ -1,5 +1,6 @@
-import { Entity, PrimaryGeneratedColumn, Column, OneToOne, JoinColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, OneToOne, ManyToOne, JoinColumn } from 'typeorm';
 import { Inspeccion } from '../inspecciones/inspeccion.entity';
+import { Usuario } from '../usuarios/usuario.entity';
 
 // Clasificación del daño (RF04): mismos niveles que muestra el ERS.
 export enum NivelDano {
@@ -29,4 +30,13 @@ export class Diagnostico {
   // true si un supervisor confirmó o sobreescribió el resultado de la IA (RF11).
   @Column({ default: false })
   validacion_manual: boolean;
+
+  // Quién y cuándo hizo esa validación manual (trazabilidad, RF10). Ambos quedan
+  // en null mientras el diagnóstico siga siendo el que entregó la IA sin tocar.
+  @ManyToOne(() => Usuario, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'validado_por_id' })
+  validado_por: Usuario | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  fecha_validacion: Date | null;
 }

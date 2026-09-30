@@ -19,6 +19,7 @@ import { UsuariosModule } from './usuarios/usuarios.module';
 import { EmpresasModule } from './empresas/empresas.module';
 import { InspeccionesModule } from './inspecciones/inspecciones.module';
 import { TiposEstructuraModule } from './tipos-estructura/tipos-estructura.module';
+import { DiagnosticosModule } from './diagnosticos/diagnosticos.module';
 
 @Module({
   imports: [
@@ -28,7 +29,7 @@ import { TiposEstructuraModule } from './tipos-estructura/tipos-estructura.modul
       port: 3306,
       username: 'root',
       password: 'root',      // Tu contraseña correcta
-      database: 'srife_db',  // Tu base de datos original
+      database: 'sride_db',  // Tu base de datos original
       
       // 3. Agregamos TODAS las entidades al arreglo
       entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico],
@@ -42,6 +43,7 @@ import { TiposEstructuraModule } from './tipos-estructura/tipos-estructura.modul
     EmpresasModule,
     InspeccionesModule,
     TiposEstructuraModule,
+    DiagnosticosModule,
   ],
   controllers: [AppController],
   providers: [AppService],

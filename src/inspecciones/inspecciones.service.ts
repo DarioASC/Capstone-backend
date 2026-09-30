@@ -52,6 +52,7 @@ export class InspeccionesService {
             id: i.diagnostico.id,
             nivel_dano: i.diagnostico.nivel_dano,
             validacion_manual: i.diagnostico.validacion_manual,
+            validado_por: i.diagnostico.validado_por ? i.diagnostico.validado_por.nombre : null,
           }
         : null,
     };
@@ -110,6 +111,7 @@ export class InspeccionesService {
       .leftJoin('i.usuario', 'u').addSelect(['u.id', 'u.nombre'])
       .leftJoin('i.estructura', 'e').addSelect(['e.id', 'e.nombre'])
       .leftJoinAndSelect('i.diagnostico', 'd')
+      .leftJoinAndSelect('d.validado_por', 'vp')
       .orderBy('i.fecha', 'DESC')
       .addOrderBy('i.id', 'DESC');
 
@@ -145,7 +147,7 @@ export class InspeccionesService {
   async findOne(id: number) {
     const inspeccion = await this.repo.findOne({
       where: { id },
-      relations: { usuario: true, estructura: true, diagnostico: true },
+      relations: { usuario: true, estructura: true, diagnostico: { validado_por: true } },
     });
     if (!inspeccion) {
       throw new NotFoundException('Inspección no encontrada.');
