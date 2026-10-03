@@ -20,6 +20,10 @@ import { EmpresasModule } from './empresas/empresas.module';
 import { InspeccionesModule } from './inspecciones/inspecciones.module';
 import { TiposEstructuraModule } from './tipos-estructura/tipos-estructura.module';
 import { DiagnosticosModule } from './diagnosticos/diagnosticos.module';
+import { ClimaModule } from './clima/clima.module';
+import { UmbralesModule } from './umbrales/umbrales.module';
+import { AlertasModule } from './alertas/alertas.module';
+import { RiesgosModule } from './riesgos/riesgos.module';
 
 @Module({
   imports: [
@@ -44,6 +48,10 @@ import { DiagnosticosModule } from './diagnosticos/diagnosticos.module';
     InspeccionesModule,
     TiposEstructuraModule,
     DiagnosticosModule,
+    ClimaModule,
+    UmbralesModule,
+    AlertasModule,
+    RiesgosModule,
   ],
   controllers: [AppController],
   providers: [AppService],
