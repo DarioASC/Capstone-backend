@@ -14,7 +14,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: 'MI_SECRETO_SÚPER_SEGURO_CAPSTONE_2026', // Debe ser el mismo que pusiste en usuarios.module.ts
+      secretOrKey: process.env.JWT_SECRET as string, // Debe ser el mismo que pusiste en usuarios.module.ts
     });
   }
 

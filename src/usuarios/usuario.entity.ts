@@ -46,6 +46,15 @@ export class Usuario {
   @Column({ type: 'timestamp', nullable: true })
   fecha_aceptacion_terminos: Date | null; // Crucial para auditorías legales
 
+  // --- RECUPERACIÓN DE CONTRASEÑA ---
+  // Token de un solo uso enviado por correo (Mailtrap). Se limpia apenas se usa
+  // o al pedir uno nuevo, así que nunca queda un token viejo "colgando" como válido.
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  reset_token: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  reset_token_expira: Date | null;
+
   @ManyToOne(() => Empresa, empresa => empresa.usuarios, { nullable: true })
   @JoinColumn({ name: 'empresa_id' })
   empresa: Empresa;

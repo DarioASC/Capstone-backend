@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   UnauthorizedException,
   BadRequestException,
   NotFoundException,
@@ -9,18 +10,29 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Usuario, TipoUsuario } from './usuario.entity';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
+import { CorreoService } from '../correo/correo.service';
 
 // Roles que puede tener un usuario INTERNO o EXTERNO_INVITADO (según el ERS).
 export const ROLES_VALIDOS = ['admin', 'supervisor', 'inspector'];
 const LARGO_MIN_PASSWORD_ADMIN = 8;
 
+// Recuperación de contraseña: cuánto dura el link, y cuánto hay que esperar
+// antes de poder pedir uno nuevo (para no poder spamear el correo de otra
+// persona pidiendo recuperaciones una y otra vez).
+const RECUPERACION_VIGENCIA_MS = 60 * 60 * 1000; // 1 hora
+const RECUPERACION_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutos
+
 @Injectable()
 export class UsuariosService {
+  private readonly logger = new Logger(UsuariosService.name);
+
   constructor(
     @InjectRepository(Usuario)
     private usuarioRepository: Repository<Usuario>,
-    private jwtService: JwtService
+    private jwtService: JwtService,
+    private correo: CorreoService,
   ) {}
 
   // Nunca devolvemos password_hash ni google_id al frontend: solo indicamos
@@ -249,6 +261,68 @@ export class UsuariosService {
       // creado antes de este checklist), se lo exigimos antes de dejarlo entrar.
       requiereTerminos: !usuario.acepta_terminos
     };
+  }
+
+  // --- RECUPERACIÓN DE CONTRASEÑA ---
+
+  // Siempre responde lo mismo exista o no el correo (y aunque esté en cooldown),
+  // para no dejarle saber a un desconocido si un correo está o no registrado.
+  async solicitarRecuperacion(email: string): Promise<{ mensaje: string }> {
+    const mensaje = 'Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña.';
+    const usuario = await this.usuarioRepository.findOne({ where: { email: String(email ?? '').trim() } });
+
+    if (!usuario || !usuario.activo) {
+      return { mensaje }; // no se revela si existe, está inactivo, o nunca se registró
+    }
+
+    // Cooldown: si ya tiene un token emitido hace menos de 2 minutos, no se
+    // genera ni se envía uno nuevo (evita martillar Mailtrap o el buzón real).
+    if (usuario.reset_token_expira) {
+      const emitidoHace = RECUPERACION_VIGENCIA_MS - (usuario.reset_token_expira.getTime() - Date.now());
+      if (emitidoHace >= 0 && emitidoHace < RECUPERACION_COOLDOWN_MS) {
+        return { mensaje };
+      }
+    }
+
+    usuario.reset_token = randomBytes(32).toString('hex');
+    usuario.reset_token_expira = new Date(Date.now() + RECUPERACION_VIGENCIA_MS);
+    await this.usuarioRepository.save(usuario);
+
+    const urlFrontend = process.env.FRONTEND_URL || 'http://localhost:4200';
+    const enlace = `${urlFrontend}/restablecer-password?token=${usuario.reset_token}`;
+
+    // El correo se intenta en segundo plano: si Mailtrap falla o está lento,
+    // la respuesta al usuario no debe demorarse ni verse afectada (mismo
+    // patrón que las alertas climáticas y el análisis de Gemini).
+    this.correo.enviar({
+      para: usuario.email,
+      asunto: 'Recupera tu contraseña — SRIFE',
+      texto: `Recibimos una solicitud para restablecer tu contraseña.\n\nSi fuiste tú, entra a este enlace (válido por 1 hora):\n${enlace}\n\nSi no fuiste tú, ignora este correo: tu contraseña no cambiará.`,
+      html: `<p>Recibimos una solicitud para restablecer tu contraseña.</p><p>Si fuiste tú, entra a este enlace (válido por 1 hora):</p><p><a href="${enlace}">${enlace}</a></p><p>Si no fuiste tú, ignora este correo: tu contraseña no cambiará.</p>`,
+    }).catch((e) => this.logger.error(`No se pudo enviar el correo de recuperación a ${usuario.email}: ${e?.message}`));
+
+    return { mensaje };
+  }
+
+  async restablecerPassword(token: string, nuevaPassword: string): Promise<{ mensaje: string }> {
+    if (!token || typeof token !== 'string') {
+      throw new BadRequestException('Token inválido.');
+    }
+    if (!nuevaPassword || nuevaPassword.length < LARGO_MIN_PASSWORD_ADMIN) {
+      throw new BadRequestException(`La contraseña debe tener al menos ${LARGO_MIN_PASSWORD_ADMIN} caracteres.`);
+    }
+    const usuario = await this.usuarioRepository.findOne({ where: { reset_token: token } });
+    if (!usuario || !usuario.reset_token_expira || usuario.reset_token_expira.getTime() < Date.now()) {
+      throw new BadRequestException('El enlace es inválido o ya expiró. Solicita uno nuevo.');
+    }
+
+    usuario.password_hash = await bcrypt.hash(nuevaPassword, 10);
+    // Token de un solo uso: se invalida apenas se usa, no sirve para entrar dos veces.
+    usuario.reset_token = null;
+    usuario.reset_token_expira = null;
+    await this.usuarioRepository.save(usuario);
+
+    return { mensaje: 'Contraseña actualizada correctamente. Ya puedes iniciar sesión.' };
   }
 
   // 3. ACEPTAR TÉRMINOS (usado por el flujo de Google SSO, que no pasa por

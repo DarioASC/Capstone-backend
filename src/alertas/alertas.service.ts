@@ -1,17 +1,61 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Alerta } from './alerta.entity';
+import { Estructura } from '../estructuras/estructura.entity';
+import { Usuario, TipoUsuario } from '../usuarios/usuario.entity';
+import { CorreoService } from '../correo/correo.service';
 
 const LIMITE_POR_DEFECTO = 20;
 const LIMITE_MAXIMO = 100;
 
 @Injectable()
 export class AlertasService {
+  private readonly logger = new Logger(AlertasService.name);
+
   constructor(
     @InjectRepository(Alerta)
     private repo: Repository<Alerta>,
+    @InjectRepository(Usuario)
+    private usuariosRepo: Repository<Usuario>,
+    private correo: CorreoService,
   ) {}
+
+  // RF01, de punta a punta: crea la alerta y dispara el correo a los administradores
+  // en segundo plano (mismo patrón que el análisis de Gemini en inspecciones: la
+  // alerta queda guardada de inmediato, el correo no bloquea ni puede tumbar el ciclo
+  // de vigilancia climática de RiesgosService si Mailtrap está lento o mal configurado).
+  async crear(estructura: Estructura, descripcion: string): Promise<Alerta> {
+    const alerta = await this.repo.save(this.repo.create({ estructura, descripcion, notificada: false }));
+    this.notificarEnSegundoPlano(alerta).catch(() => {});
+    return alerta;
+  }
+
+  private async notificarEnSegundoPlano(alerta: Alerta): Promise<void> {
+    try {
+      const admins = await this.usuariosRepo.find({
+        where: { tipo_usuario: TipoUsuario.INTERNO, rol: 'admin', activo: true },
+      });
+      const destinatarios = admins.map(a => a.email).filter(Boolean);
+      if (destinatarios.length === 0) {
+        this.logger.warn(`Alerta ${alerta.id} generada, pero no hay administradores activos a quién notificar.`);
+        return;
+      }
+      const enviado = await this.correo.enviar({
+        para: destinatarios,
+        asunto: `[SRIFE] Alerta climática: ${alerta.estructura.nombre}`,
+        texto: `Se generó una alerta para la estructura "${alerta.estructura.nombre}":\n\n${alerta.descripcion}\n\nRevisa el panel de Alertas en SRIFE para más detalles.`,
+        html: `<p>Se generó una alerta para la estructura <strong>${alerta.estructura.nombre}</strong>:</p><p>${alerta.descripcion}</p><p>Revisa el panel de Alertas en SRIFE para más detalles.</p>`,
+      });
+      if (enviado) {
+        alerta.notificada = true;
+        await this.repo.save(alerta);
+      }
+    } catch (error: any) {
+      // Nunca debe tumbar el ciclo de vigilancia climática: solo se registra.
+      this.logger.error(`No se pudo notificar la alerta ${alerta.id}: ${error?.message}`);
+    }
+  }
 
   private aVista(a: Alerta) {
     return {

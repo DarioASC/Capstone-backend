@@ -44,6 +44,18 @@ export class UsuariosController {
   @Post('login')
   iniciarSesion(@Body() body: any) { return this.usuariosService.login(body); }
 
+  // --- RECUPERACIÓN DE CONTRASEÑA (públicas, como login/registro) ---
+
+  @Post('olvide-password')
+  olvidePassword(@Body() body: { email: string }) {
+    return this.usuariosService.solicitarRecuperacion(body?.email);
+  }
+
+  @Post('restablecer-password')
+  restablecerPassword(@Body() body: { token: string; password: string }) {
+    return this.usuariosService.restablecerPassword(body?.token, body?.password);
+  }
+
   // Checklist de términos y protección de datos: usado por el flujo de Google SSO,
   // que no pasa por el formulario de registro donde normalmente se marca el checkbox.
   @Post('aceptar-terminos')

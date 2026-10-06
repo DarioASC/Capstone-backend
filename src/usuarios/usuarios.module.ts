@@ -6,13 +6,15 @@ import { UsuariosService } from './usuarios.service';
 import { UsuariosController } from './usuarios.controller';
 import { GoogleStrategy } from './google.strategy';
 import { JwtStrategy } from './jwt.strategy';
+import { CorreoModule } from '../correo/correo.module';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Usuario]),
+    CorreoModule,
     // Configuración del Token
     JwtModule.register({
       global: true,
-      secret: 'MI_SECRETO_SÚPER_SEGURO_CAPSTONE_2026', // En producción, esto va en un archivo .env
+      secret: process.env.JWT_SECRET,
       signOptions: { expiresIn: '8h' }, // El token durará 8 horas
     })
   ],

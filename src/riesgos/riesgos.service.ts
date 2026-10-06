@@ -3,8 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Estructura } from '../estructuras/estructura.entity';
 import { Umbral } from '../umbrales/umbral.entity';
-import { Alerta } from '../alertas/alerta.entity';
 import { ClimaService } from '../clima/clima.service';
+import { AlertasService } from '../alertas/alertas.service';
 
 // Estos dos valores los pone y quita SOLO este servicio automáticamente.
 // 'Precaucion' y 'Peligro' (ver estructuras.service.ts) son criterio manual del
@@ -32,7 +32,7 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @InjectRepository(Estructura) private estructurasRepo: Repository<Estructura>,
     @InjectRepository(Umbral) private umbralesRepo: Repository<Umbral>,
-    @InjectRepository(Alerta) private alertasRepo: Repository<Alerta>,
+    private alertas: AlertasService,
     private clima: ClimaService,
   ) {}
 
@@ -101,11 +101,9 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
         if (excedeViento) partes.push(`viento de ${condicion.viento_kmh} km/h supera el umbral de ${umbral.viento_max_kmh} km/h`);
         if (excedeLluvia) partes.push(`lluvia de ${condicion.lluvia_mm} mm supera el umbral de ${umbral.lluvia_max_mm} mm`);
 
-        await this.alertasRepo.save(this.alertasRepo.create({
-          estructura,
-          descripcion: `${partes.join(' y ')}.`,
-          notificada: false, // RF01 pide notificar por correo/SMS; el envío real queda para otra iteración
-        }));
+        // AlertasService guarda la alerta Y dispara el correo a los administradores
+        // en segundo plano (RF01): si Mailtrap falla o está lento, no afecta este ciclo.
+        await this.alertas.crear(estructura, `${partes.join(' y ')}.`);
         estructura.estado_riesgo = ESTADO_EN_RIESGO;
         await this.estructurasRepo.save(estructura);
         resumen.alertas_generadas++;
