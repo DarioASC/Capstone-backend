@@ -31,11 +31,20 @@ tres valores:
 
 Responde solo con el JSON pedido. No agregues texto fuera del JSON.`;
 
+// Errores TEMPORALES de Google (sobrecarga, límite de uso, caída momentánea):
+// vale la pena reintentar. Los demás (clave inválida, imagen rechazada) no.
+const CODIGOS_TRANSITORIOS = [429, 500, 502, 503, 504];
+const INTENTOS_POR_MODELO = 3;
+const ESPERA_BASE_MS = 2000; // 2 s, 4 s, ... entre intentos
+const esperar = (ms: number) => new Promise(r => setTimeout(r, ms));
+
 @Injectable()
 export class GeminiService {
   private readonly logger = new Logger(GeminiService.name);
   private readonly cliente: GoogleGenAI | null;
   private readonly modelo = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+  // Si el modelo principal sigue saturado tras los reintentos, se prueba este.
+  private readonly modeloRespaldo = process.env.GEMINI_MODEL_RESPALDO || 'gemini-flash-lite-latest';
 
   constructor() {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -50,17 +59,37 @@ export class GeminiService {
       throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
     }
 
-    const respuesta = await this.cliente.models.generateContent({
-      model: this.modelo,
-      contents: [
-        { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
-        { text: INSTRUCCION },
-      ],
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: ESQUEMA_RESPUESTA,
-      },
-    });
+    const modelos = [this.modelo];
+    if (this.modeloRespaldo && this.modeloRespaldo !== this.modelo) modelos.push(this.modeloRespaldo);
+
+    let respuesta: any;
+    let modeloUsado = this.modelo;
+    let ultimoError: any;
+    exterior: for (const modelo of modelos) {
+      for (let intento = 1; intento <= INTENTOS_POR_MODELO; intento++) {
+        try {
+          respuesta = await this.cliente.models.generateContent({
+            model: modelo,
+            contents: [
+              { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
+              { text: INSTRUCCION },
+            ],
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: ESQUEMA_RESPUESTA,
+            },
+          });
+          modeloUsado = modelo;
+          break exterior;
+        } catch (error: any) {
+          ultimoError = error;
+          if (!CODIGOS_TRANSITORIOS.includes(Number(error?.status))) throw error; // no es temporal
+          this.logger.warn(`Gemini (${modelo}) respondió ${error.status}; intento ${intento}/${INTENTOS_POR_MODELO}.`);
+          if (intento < INTENTOS_POR_MODELO) await esperar(ESPERA_BASE_MS * 2 ** (intento - 1));
+        }
+      }
+    }
+    if (!respuesta) throw ultimoError;
 
     const texto = respuesta.text;
     if (!texto) {
@@ -84,7 +113,7 @@ export class GeminiService {
     return {
       nivel_dano: datos.nivel_dano,
       payload_ia_json: JSON.stringify({
-        modelo: this.modelo,
+        modelo: modeloUsado,
         nivel_dano: datos.nivel_dano,
         justificacion: datos.justificacion,
         analizado_en: new Date().toISOString(),

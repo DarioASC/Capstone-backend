@@ -201,6 +201,24 @@ export class InspeccionesService {
     }
   }
 
+  // Reintento manual de una inspección que quedó en ERROR (p. ej. Gemini saturado).
+  async reintentar(id: number) {
+    const inspeccion = await this.repo.findOne({ where: { id } });
+    if (!inspeccion) {
+      throw new NotFoundException('Inspección no encontrada.');
+    }
+    if (inspeccion.estado_procesamiento !== EstadoInspeccion.ERROR) {
+      throw new BadRequestException('Solo se pueden reintentar inspecciones con error.');
+    }
+    inspeccion.estado_procesamiento = EstadoInspeccion.PENDIENTE;
+    await this.repo.save(inspeccion);
+    const vista = await this.findOne(id);
+    this.procesarConIA(id).catch(error =>
+      this.logger.error(`Fallo inesperado reintentando inspección ${id}`, error),
+    );
+    return vista;
+  }
+
   // ---------- Crear inspección con fotografía (RF03) ----------
 
   async crear(usuarioId: number, estructuraId: any, archivo?: ArchivoSubido) {

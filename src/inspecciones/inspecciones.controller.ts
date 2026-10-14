@@ -50,6 +50,13 @@ export class InspeccionesController {
     return new StreamableFile(stream, { type: mime, disposition: 'inline' });
   }
 
+  // Vuelve a pedir el análisis de IA de una inspección en estado ERROR.
+  @Post(':id/reintentar')
+  @ConRol(...PUEDEN_CREAR)
+  reintentar(@Param('id', ParseIntPipe) id: number) {
+    return this.service.reintentar(id);
+  }
+
   // Crea la inspección y guarda la foto (RF03). Formulario multipart: campos "estructura_id" y "foto".
   // Los guards corren ANTES de leer el archivo, así que sin permiso ni siquiera se procesa la subida.
   @Post()

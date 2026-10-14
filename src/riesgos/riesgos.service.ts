@@ -92,6 +92,10 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
     const condicion = await this.clima.obtenerCondicion(estructura.latitud, estructura.longitud);
     const excedeViento = condicion.viento_kmh > umbral.viento_max_kmh;
     const excedeLluvia = condicion.lluvia_mm > umbral.lluvia_max_mm;
+    this.logger.log(
+      `[${estructura.nombre}] clima actual: viento ${condicion.viento_kmh} km/h (umbral ${umbral.viento_max_kmh}), ` +
+      `lluvia ${condicion.lluvia_mm} mm (umbral ${umbral.lluvia_max_mm}), estado actual: ${estructura.estado_riesgo}.`,
+    );
 
     if (excedeViento || excedeLluvia) {
       // Solo se genera una alerta nueva al ENTRAR en riesgo, no en cada ciclo
