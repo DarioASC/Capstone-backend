@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt'; // <--- Importar
 import { Usuario } from './usuario.entity';
+import { Empresa } from '../empresas/empresa.entity';
 import { UsuariosService } from './usuarios.service';
 import { UsuariosController } from './usuarios.controller';
 import { GoogleStrategy } from './google.strategy';
@@ -9,7 +10,7 @@ import { JwtStrategy } from './jwt.strategy';
 import { CorreoModule } from '../correo/correo.module';
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Usuario]),
+    TypeOrmModule.forFeature([Usuario, Empresa]),
     CorreoModule,
     // Configuración del Token
     JwtModule.register({

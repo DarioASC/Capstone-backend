@@ -1,28 +1,31 @@
-import { Controller, Post, UseGuards, Get } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import { Roles } from '../auth/roles.decorator';
-import { RolesGuard } from '../auth/roles.guard';
-import { Tipos } from '../auth/tipos.decorator';
-import { TiposGuard } from '../auth/tipos.guard';
-import { TipoUsuario } from '../usuarios/usuario.entity';
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe } from '@nestjs/common';
+import { EmpresasService } from './empresas.service';
+import { SoloAdminInterno } from '../auth/admin-interno.decorator';
 
+// Gestión de empresas clientes: solo admin de tipo INTERNO.
 @Controller('empresas')
+@SoloAdminInterno()
 export class EmpresasController {
+  constructor(private readonly empresasService: EmpresasService) {}
 
-  // CASO 1: Nivel de seguridad Máximo (Solo staff de tu proyecto SRIFE)
-  @UseGuards(AuthGuard('jwt'), RolesGuard, TiposGuard)
-  @Roles('admin')
-  @Tipos(TipoUsuario.INTERNO) // <-- Aplica la lógica tipo Entra ID
-  @Post('crear')
-  crearEmpresa() {
-    return "Solo un Admin que sea empleado interno (desarrollador/soporte) puede registrar nuevas empresas clientes.";
+  @Get()
+  listar() { return this.empresasService.listar(); }
+
+  // Debe ir antes de ':id' para que "activas" no se interprete como un id.
+  @Get('activas')
+  listarActivas() { return this.empresasService.listarActivas(); }
+
+  @Get(':id')
+  obtener(@Param('id', ParseIntPipe) id: number) { return this.empresasService.findOne(id); }
+
+  @Post()
+  crear(@Body() body: any) { return this.empresasService.crear(body); }
+
+  @Put(':id')
+  actualizar(@Param('id', ParseIntPipe) id: number, @Body() body: any) {
+    return this.empresasService.actualizar(id, body);
   }
 
-  // CASO 2: Seguridad para el cliente que contrató el software
-  @UseGuards(AuthGuard('jwt'), TiposGuard)
-  @Tipos(TipoUsuario.INTERNO, TipoUsuario.EXTERNO_CLIENTE) 
-  @Get('reportes')
-  verReportes() {
-    return "Los internos y los clientes oficiales pueden ver reportes, pero los INVITADOS no.";
-  }
+  @Delete(':id')
+  desactivar(@Param('id', ParseIntPipe) id: number) { return this.empresasService.desactivar(id); }
 }

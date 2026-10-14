@@ -19,6 +19,11 @@ export class Empresa {
   @Column({ length: 50, nullable: true })
   telefono_contacto: string;
 
+  // Baja lógica: una empresa desactivada no se borra (conserva su historial)
+  // pero deja de ofrecerse al asignarla a usuarios.
+  @Column({ default: true })
+  activo: boolean;
+
   // Relación 1:N con Usuarios
   @OneToMany(() => Usuario, usuario => usuario.empresa)
   usuarios: Usuario[];
@@ -26,6 +31,10 @@ export class Empresa {
   // Relación 1:N con Estructuras
   @OneToMany(() => Estructura, estructura => estructura.empresa)
   estructuras: Estructura[];
+
+  // Campos calculados (no son columnas): se llenan solo en el listado.
+  cantidad_usuarios?: number;
+  cantidad_estructuras?: number;
 
   @CreateDateColumn()
   fecha_creacion: Date;

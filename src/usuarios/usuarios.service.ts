@@ -9,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Usuario, TipoUsuario } from './usuario.entity';
+import { Empresa } from '../empresas/empresa.entity';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
@@ -31,6 +32,8 @@ export class UsuariosService {
   constructor(
     @InjectRepository(Usuario)
     private usuarioRepository: Repository<Usuario>,
+    @InjectRepository(Empresa)
+    private empresaRepository: Repository<Empresa>,
     private jwtService: JwtService,
     private correo: CorreoService,
   ) {}
@@ -38,8 +41,27 @@ export class UsuariosService {
   // Nunca devolvemos password_hash ni google_id al frontend: solo indicamos
   // con qué método(s) puede entrar la cuenta.
   private aVista(u: Usuario) {
-    const { password_hash, google_id, ...resto } = u;
-    return { ...resto, con_password: !!password_hash, con_google: !!google_id };
+    const { password_hash, google_id, empresa, ...resto } = u;
+    return {
+      ...resto,
+      empresa: empresa ? { id: empresa.id, nombre: empresa.nombre } : null,
+      con_password: !!password_hash,
+      con_google: !!google_id,
+    };
+  }
+
+  // Empresa a asignar: null/undefined = sin empresa. Debe existir y estar activa.
+  private async resolverEmpresa(id: any): Promise<Empresa | null> {
+    if (id === null || id === undefined || id === '') return null;
+    const n = Number(id);
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new BadRequestException('Empresa inválida.');
+    }
+    const empresa = await this.empresaRepository.findOne({ where: { id: n } });
+    if (!empresa || !empresa.activo) {
+      throw new BadRequestException('La empresa seleccionada no existe o está desactivada.');
+    }
+    return empresa;
   }
 
   // Regla del modelo tipo Entra ID:
@@ -106,6 +128,7 @@ export class UsuariosService {
       throw new ConflictException('Ya existe un usuario con ese correo.');
     }
 
+    const empresa = await this.resolverEmpresa(dto.empresa_id);
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
     const nuevoUsuario = this.usuarioRepository.create({
@@ -114,6 +137,7 @@ export class UsuariosService {
       password_hash: hashedPassword,
       tipo_usuario: dto.tipo_usuario,
       rol,
+      ...(empresa ? { empresa } : {}),
       // Un admin dando de alta a otro miembro del equipo asume la
       // responsabilidad del tratamiento de datos en su nombre.
       acepta_terminos: true,
@@ -125,7 +149,7 @@ export class UsuariosService {
 
   // 1.c LISTAR USUARIOS (RF07 - Leer)
   async listar() {
-    const usuarios = await this.usuarioRepository.find({ order: { id: 'ASC' } });
+    const usuarios = await this.usuarioRepository.find({ relations: { empresa: true }, order: { id: 'ASC' } });
     return usuarios.map(u => this.aVista(u));
   }
 
@@ -135,7 +159,7 @@ export class UsuariosService {
   // `adminId` es el usuario que hace el cambio: se le impide dejarse a sí mismo
   // sin acceso (desactivarse o quitarse el rol), para que siempre quede al menos un admin.
   async actualizar(id: number, dto: any, adminId: number) {
-    const usuario = await this.usuarioRepository.findOne({ where: { id } });
+    const usuario = await this.usuarioRepository.findOne({ where: { id }, relations: { empresa: true } });
     if (!usuario) {
       throw new NotFoundException('Usuario no encontrado.');
     }
@@ -157,6 +181,11 @@ export class UsuariosService {
     }
     usuario.tipo_usuario = nuevoTipo;
     usuario.rol = rolFinal;
+
+    // Asignar / cambiar / quitar empresa (empresa_id: null la quita).
+    if ('empresa_id' in dto) {
+      usuario.empresa = (await this.resolverEmpresa(dto.empresa_id)) as Empresa;
+    }
 
     if (dto.activo !== undefined) {
       if (esElMismo && dto.activo === false) {
@@ -180,7 +209,7 @@ export class UsuariosService {
     if (id === adminId) {
       throw new BadRequestException('No puedes desactivar tu propia cuenta.');
     }
-    const usuario = await this.usuarioRepository.findOne({ where: { id } });
+    const usuario = await this.usuarioRepository.findOne({ where: { id }, relations: { empresa: true } });
     if (!usuario) {
       throw new NotFoundException('Usuario no encontrado.');
     }
