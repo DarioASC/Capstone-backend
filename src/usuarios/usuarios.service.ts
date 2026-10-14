@@ -7,7 +7,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, Not } from 'typeorm';
 import { Usuario, TipoUsuario } from './usuario.entity';
 import { Empresa } from '../empresas/empresa.entity';
 import * as bcrypt from 'bcrypt';
@@ -149,7 +149,7 @@ export class UsuariosService {
 
   // 1.c LISTAR USUARIOS (RF07 - Leer)
   async listar() {
-    const usuarios = await this.usuarioRepository.find({ relations: { empresa: true }, order: { id: 'ASC' } });
+    const usuarios = await this.usuarioRepository.find({ where: { anonimizado: false }, relations: { empresa: true }, order: { id: 'ASC' } });
     return usuarios.map(u => this.aVista(u));
   }
 
@@ -245,8 +245,57 @@ export class UsuariosService {
     
     return {
       access_token: await this.jwtService.signAsync(payload),
-      nombre: usuario.nombre
+      nombre: usuario.nombre,
+      // true si revocó su consentimiento: el frontend le pide aceptar de nuevo antes de entrar.
+      requiere_terminos: !usuario.acepta_terminos
     };
+  }
+
+  // PERFIL: datos de la propia cuenta (nunca contraseña ni id de Google).
+  async perfil(userId: number) {
+    const usuario = await this.usuarioRepository.findOne({ where: { id: userId }, relations: { empresa: true } });
+    if (!usuario) {
+      throw new NotFoundException('Usuario no encontrado.');
+    }
+    return this.aVista(usuario);
+  }
+
+  // Revocar el consentimiento de datos (legislación chilena): se ANONIMIZA la cuenta.
+  // Se borran todos los datos personales (nombre, correo, contraseña, Google, empresa,
+  // rol, tokens). La fila no se elimina porque las inspecciones y diagnósticos que
+  // registró la referencian: quedan como "Usuario eliminado", sin forma de identificarla.
+  async revocarTerminos(userId: number) {
+    const usuario = await this.usuarioRepository.findOne({ where: { id: userId } });
+    if (!usuario || usuario.anonimizado) {
+      throw new NotFoundException('Usuario no encontrado.');
+    }
+
+    // No se puede dejar el sistema sin ningún administrador.
+    if (usuario.activo && usuario.tipo_usuario === TipoUsuario.INTERNO && usuario.rol === 'admin') {
+      const otros = await this.usuarioRepository.count({
+        where: { tipo_usuario: TipoUsuario.INTERNO, rol: 'admin', activo: true, anonimizado: false, id: Not(userId) },
+      });
+      if (otros === 0) {
+        throw new BadRequestException('Eres el único administrador: nombra a otro antes de eliminar tu cuenta.');
+      }
+    }
+
+    usuario.nombre = 'Usuario eliminado';
+    usuario.email = `eliminado-${usuario.id}@anonimo.invalid`; // único y sin datos reales
+    usuario.password_hash = null as any;
+    usuario.google_id = null as any;
+    usuario.reset_token = null;
+    usuario.reset_token_expira = null;
+    usuario.empresa = null as any;
+    usuario.rol = null;
+    usuario.tipo_usuario = TipoUsuario.EXTERNO_CLIENTE;
+    usuario.activo = false;
+    usuario.anonimizado = true;
+    usuario.acepta_terminos = false;
+    usuario.fecha_aceptacion_terminos = null;
+    await this.usuarioRepository.save(usuario);
+    this.logger.log(`Cuenta ${usuario.id} anonimizada por retiro de consentimiento.`);
+    return { anonimizado: true };
   }
   // Agregar al final de UsuariosService
   async validarUsuarioGoogle(perfil: any) {

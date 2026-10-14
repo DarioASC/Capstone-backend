@@ -40,6 +40,11 @@ export class Usuario {
   @Column({ default: true })
   activo: boolean;
 
+  // true cuando la persona retiró su consentimiento: se borraron sus datos
+  // personales y la fila queda solo para no romper el historial (inspecciones).
+  @Column({ default: false })
+  anonimizado: boolean;
+
   @Column({ default: false })
   acepta_terminos: boolean;
 

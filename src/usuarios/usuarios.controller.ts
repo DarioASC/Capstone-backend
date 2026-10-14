@@ -41,6 +41,20 @@ export class UsuariosController {
     return this.usuariosService.desactivar(id, req.user.userId);
   }
 
+  // --- MI PERFIL (cualquier usuario con sesión, sobre su PROPIA cuenta) ---
+  // El id sale siempre del token, nunca de la URL: nadie puede ver ni tocar el perfil de otro.
+  @Get('perfil')
+  @UseGuards(AuthGuard('jwt'))
+  perfil(@Req() req: any) {
+    return this.usuariosService.perfil(req.user.userId);
+  }
+
+  @Post('perfil/revocar-terminos')
+  @UseGuards(AuthGuard('jwt'))
+  revocarTerminos(@Req() req: any) {
+    return this.usuariosService.revocarTerminos(req.user.userId);
+  }
+
   @Post('login')
   iniciarSesion(@Body() body: any) { return this.usuariosService.login(body); }
 
