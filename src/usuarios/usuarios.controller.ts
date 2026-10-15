@@ -2,6 +2,7 @@ import { Controller, Post, Body, Get, Put, Delete, Param, ParseIntPipe, UseGuard
 import { AuthGuard } from '@nestjs/passport';
 import { UsuariosService } from './usuarios.service';
 import { SoloAdminInterno } from '../auth/admin-interno.decorator';
+import { ponerCookieSesion, borrarCookieSesion, URL_FRONTEND } from '../auth/cookie-sesion';
 
 @Controller('usuarios')
 export class UsuariosController {
@@ -55,8 +56,21 @@ export class UsuariosController {
     return this.usuariosService.revocarTerminos(req.user.userId);
   }
 
+  // El JWT se entrega en una cookie HttpOnly; en el cuerpo solo van datos de
+  // sesión no sensibles (para que la interfaz sepa qué mostrar).
   @Post('login')
-  iniciarSesion(@Body() body: any) { return this.usuariosService.login(body); }
+  async iniciarSesion(@Body() body: any, @Res({ passthrough: true }) res: any) {
+    const { access_token, ...resto } = await this.usuariosService.login(body);
+    ponerCookieSesion(res, access_token);
+    return resto;
+  }
+
+  // Cerrar sesión: el servidor borra la cookie (el navegador no puede hacerlo: es HttpOnly).
+  @Post('logout')
+  cerrarSesion(@Res({ passthrough: true }) res: any) {
+    borrarCookieSesion(res);
+    return { mensaje: 'Sesión cerrada.' };
+  }
 
   // --- RECUPERACIÓN DE CONTRASEÑA (públicas, como login/registro) ---
 
@@ -72,9 +86,11 @@ export class UsuariosController {
 
   // Checklist de términos y protección de datos: usado por el flujo de Google SSO,
   // que no pasa por el formulario de registro donde normalmente se marca el checkbox.
+  // Ahora exige sesión: solo se puede aceptar los términos de la PROPIA cuenta.
   @Post('aceptar-terminos')
-  aceptarTerminos(@Body() body: { email: string }) {
-    return this.usuariosService.aceptarTerminos(body.email);
+  @UseGuards(AuthGuard('jwt'))
+  aceptarTerminos(@Req() req: any) {
+    return this.usuariosService.aceptarTerminos(req.user.email);
   }
 
   // --- RUTAS DE GOOGLE ---
@@ -89,20 +105,15 @@ export class UsuariosController {
   @UseGuards(AuthGuard('google'))
   googleAuthRedirect(@Req() req: any, @Res() res: any) { // <-- Cambio explícito a : any
 
-    // Cuenta dada de baja por un administrador: no hay token, volvemos al login con aviso.
+    // Cuenta dada de baja por un administrador: no hay sesión, volvemos al login con aviso.
     if (req.user?.cuentaDesactivada) {
-      return res.redirect('http://localhost:4200/login?error=cuenta-desactivada');
+      return res.redirect(`${URL_FRONTEND()}/login?error=cuenta-desactivada`);
     }
 
-    // Al declarar req como any, ya podemos acceder directamente a req.user
-    const token = req.user?.access_token;
-    const nombre = req.user?.nombre;
-    const email = req.user?.email;
-    const requiereTerminos = req.user?.requiereTerminos;
-    
-    // Redirigimos de vuelta a Angular pasándole el token por la URL.
-    // Si aún no ha aceptado los términos, avisamos al frontend para que
-    // muestre el checklist antes de dejarlo entrar al dashboard.
-    res.redirect(`http://localhost:4200/login?token=${token}&nombre=${encodeURIComponent(nombre)}&email=${encodeURIComponent(email)}&requiereTerminos=${requiereTerminos}`);
+    // El JWT va en la cookie HttpOnly y NO en la URL (la URL queda en el historial,
+    // en logs y en la cabecera Referer). Si aún no ha aceptado los términos, avisamos
+    // al frontend para que muestre el checklist antes de dejarlo entrar al dashboard.
+    ponerCookieSesion(res, req.user.access_token);
+    res.redirect(`${URL_FRONTEND()}/login?google=ok&requiereTerminos=${!!req.user.requiereTerminos}`);
   }
 }

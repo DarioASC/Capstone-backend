@@ -244,8 +244,9 @@ export class UsuariosService {
     const payload = { sub: usuario.id, email: usuario.email, rol: usuario.rol, tipo_usuario: usuario.tipo_usuario };
     
     return {
-      access_token: await this.jwtService.signAsync(payload),
+      access_token: await this.jwtService.signAsync(payload), // el controlador lo pone en la cookie y NO lo devuelve
       nombre: usuario.nombre,
+      sesion: { sub: usuario.id, email: usuario.email, rol: usuario.rol, tipo_usuario: usuario.tipo_usuario, nombre: usuario.nombre },
       // true si revocó su consentimiento: el frontend le pide aceptar de nuevo antes de entrar.
       requiere_terminos: !usuario.acepta_terminos
     };

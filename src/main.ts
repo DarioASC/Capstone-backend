@@ -2,6 +2,7 @@
 // archivo: todo lo que se importe después ya puede usar process.env con normalidad.
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
+import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 
 // Variables sin las que la app no debe arrancar (autenticación local).
@@ -25,8 +26,15 @@ async function bootstrap() {
   validarVariablesDeEntorno();
   const app = await NestFactory.create(AppModule);
   
-  // Agrega esta línea para permitir que Angular se conecte sin errores:
-  app.enableCors(); 
+  // Lee las cookies de cada petición (ahí viaja el JWT).
+  app.use(cookieParser());
+
+  // CORS ya no es abierto: solo el frontend indicado, y con credenciales
+  // (necesario para que el navegador envíe y reciba la cookie de sesión).
+  app.enableCors({
+    origin: process.env.FRONTEND_URL ?? 'http://localhost:4200',
+    credentials: true,
+  });
   
   // Mantén tu línea original que es perfecta para desplegar en Azure después:
   await app.listen(process.env.PORT ?? 3000);

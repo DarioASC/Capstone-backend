@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { extraerJwtDeCookie } from '../auth/cookie-sesion';
 import { Usuario } from './usuario.entity';
 
 @Injectable()
@@ -12,9 +13,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private usuarioRepository: Repository<Usuario>,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      // El token se lee SOLO de la cookie HttpOnly (ya no de la cabecera Authorization).
+      jwtFromRequest: ExtractJwt.fromExtractors([extraerJwtDeCookie]),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET as string, // Debe ser el mismo que pusiste en usuarios.module.ts
+      secretOrKey: process.env.JWT_SECRET as string, // el mismo JWT_SECRET del .env que firma el token
     });
   }
 
