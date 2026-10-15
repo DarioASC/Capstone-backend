@@ -7,7 +7,10 @@ export class TiposGuard implements CanActivate {
   constructor(private reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const tiposRequeridos = this.reflector.get<TipoUsuario[]>('tipos_usuario', context.getHandler());
+    const tiposRequeridos = this.reflector.getAllAndOverride<TipoUsuario[]>('tipos_usuario', [
+      context.getHandler(),
+      context.getClass(),
+    ]);
     
     if (!tiposRequeridos) {
       return true; // Si la ruta no tiene el decorador, pasa cualquiera

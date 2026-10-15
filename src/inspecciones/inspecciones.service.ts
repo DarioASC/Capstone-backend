@@ -10,6 +10,7 @@ import { detectarTipoImagen, mimePorClave } from '../almacenamiento/tipo-imagen'
 import { GeminiService } from '../gemini/gemini.service';
 import { Diagnostico } from '../diagnosticos/diagnostico.entity';
 import { Logger } from '@nestjs/common';
+import { Actor, veTodo, puedeVerEmpresa } from '../auth/actor';
 
 // Lo mínimo que usamos del archivo que entrega multer (memoria).
 export interface ArchivoSubido {
@@ -85,7 +86,7 @@ export class InspeccionesService {
     return d;
   }
 
-  async listar(q: any) {
+  async listar(q: any, actor: Actor) {
     const desde = this.fecha(q?.desde, 'La fecha "desde"', false);
     const hasta = this.fecha(q?.hasta, 'La fecha "hasta"', true);
     if (desde && hasta && desde > hasta) {
@@ -110,10 +111,18 @@ export class InspeccionesService {
       .createQueryBuilder('i')
       .leftJoin('i.usuario', 'u').addSelect(['u.id', 'u.nombre'])
       .leftJoin('i.estructura', 'e').addSelect(['e.id', 'e.nombre'])
+      .leftJoin('e.empresa', 'emp')
       .leftJoinAndSelect('i.diagnostico', 'd')
       .leftJoinAndSelect('d.validado_por', 'vp')
       .orderBy('i.fecha', 'DESC')
       .addOrderBy('i.id', 'DESC');
+
+    // Multi-tenant: quien no es del equipo interno ve solo las inspecciones de SU empresa
+    // (y si no tiene empresa asignada, ninguna).
+    if (!veTodo(actor)) {
+      if (actor.empresa_id == null) qb.andWhere('1 = 0');
+      else qb.andWhere('emp.id = :empresaId', { empresaId: actor.empresa_id });
+    }
 
     if (desde) qb.andWhere('i.fecha >= :desde', { desde });
     if (hasta) qb.andWhere('i.fecha <= :hasta', { hasta });
@@ -134,32 +143,43 @@ export class InspeccionesService {
   }
 
   // Inspectores que han registrado al menos una inspección (para el filtro del historial).
-  async inspectores() {
-    return this.repo
+  async inspectores(actor: Actor) {
+    const qb = this.repo
       .createQueryBuilder('i')
       .innerJoin('i.usuario', 'u')
+      .innerJoin('i.estructura', 'e')
+      .innerJoin('e.empresa', 'emp')
       .select(['u.id AS id', 'u.nombre AS nombre'])
       .distinct(true)
-      .orderBy('u.nombre', 'ASC')
-      .getRawMany<{ id: number; nombre: string }>();
+      .orderBy('u.nombre', 'ASC');
+    if (!veTodo(actor)) {
+      qb.where('emp.id = :empresaId', { empresaId: actor.empresa_id ?? 0 });
+    }
+    return qb.getRawMany<{ id: number; nombre: string }>();
   }
 
-  async findOne(id: number) {
+  // Carga la inspección y comprueba que el actor pueda verla. Devuelve 404 (y no 403)
+  // para no revelar que existe una inspección de otra empresa.
+  private async cargarVisible(id: number, actor: Actor) {
     const inspeccion = await this.repo.findOne({
       where: { id },
-      relations: { usuario: true, estructura: true, diagnostico: { validado_por: true } },
+      relations: { usuario: true, estructura: { empresa: true }, diagnostico: { validado_por: true } },
     });
-    if (!inspeccion) {
+    if (!inspeccion || !puedeVerEmpresa(actor, inspeccion.estructura?.empresa?.id)) {
       throw new NotFoundException('Inspección no encontrada.');
     }
-    return this.aVista(inspeccion);
+    return inspeccion;
+  }
+
+  async findOne(id: number, actor: Actor) {
+    return this.aVista(await this.cargarVisible(id, actor));
   }
 
   // ---------- Foto de la inspección ----------
 
-  async abrirImagen(id: number) {
-    const inspeccion = await this.repo.findOne({ where: { id } });
-    if (!inspeccion || !inspeccion.imagen_url) {
+  async abrirImagen(id: number, actor: Actor) {
+    const inspeccion = await this.cargarVisible(id, actor);
+    if (!inspeccion.imagen_url) {
       throw new NotFoundException('Esta inspección no tiene fotografía.');
     }
     return {
@@ -202,17 +222,14 @@ export class InspeccionesService {
   }
 
   // Reintento manual de una inspección que quedó en ERROR (p. ej. Gemini saturado).
-  async reintentar(id: number) {
-    const inspeccion = await this.repo.findOne({ where: { id } });
-    if (!inspeccion) {
-      throw new NotFoundException('Inspección no encontrada.');
-    }
+  async reintentar(id: number, actor: Actor) {
+    const inspeccion = await this.cargarVisible(id, actor);
     if (inspeccion.estado_procesamiento !== EstadoInspeccion.ERROR) {
       throw new BadRequestException('Solo se pueden reintentar inspecciones con error.');
     }
     inspeccion.estado_procesamiento = EstadoInspeccion.PENDIENTE;
     await this.repo.save(inspeccion);
-    const vista = await this.findOne(id);
+    const vista = await this.findOne(id, actor);
     this.procesarConIA(id).catch(error =>
       this.logger.error(`Fallo inesperado reintentando inspección ${id}`, error),
     );
@@ -221,13 +238,15 @@ export class InspeccionesService {
 
   // ---------- Crear inspección con fotografía (RF03) ----------
 
-  async crear(usuarioId: number, estructuraId: any, archivo?: ArchivoSubido) {
+  async crear(actor: Actor, estructuraId: any, archivo?: ArchivoSubido) {
+    const usuarioId = actor.userId;
     const idEstructura = Number(estructuraId);
     if (estructuraId === undefined || estructuraId === '' || !Number.isInteger(idEstructura) || idEstructura <= 0) {
       throw new BadRequestException('Debes elegir la estructura que estás inspeccionando.');
     }
-    const estructura = await this.estructurasRepo.findOne({ where: { id: idEstructura, activo: true } });
-    if (!estructura) {
+    const estructura = await this.estructurasRepo.findOne({ where: { id: idEstructura, activo: true }, relations: { empresa: true } });
+    // Un inspector externo solo puede inspeccionar estructuras de SU empresa.
+    if (!estructura || !puedeVerEmpresa(actor, estructura.empresa?.id)) {
       throw new BadRequestException('La estructura no existe o fue dada de baja.');
     }
 
@@ -252,7 +271,7 @@ export class InspeccionesService {
       // Se arma la respuesta ANTES de lanzar el análisis en segundo plano:
       // si no, hay una carrera y a veces la respuesta llega mostrando ya
       // "PROCESANDO" en lugar de "PENDIENTE", según qué promesa gane.
-      const vista = await this.findOne(guardada.id);
+      const vista = await this.findOne(guardada.id, actor);
 
       // RF04: el análisis se dispara en segundo plano y NO se espera aquí.
       // La persona que sube la foto recibe la respuesta al instante (estado

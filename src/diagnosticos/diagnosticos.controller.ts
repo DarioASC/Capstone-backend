@@ -1,11 +1,13 @@
-import { Controller, Get, Put, Param, ParseIntPipe, Body, Req } from '@nestjs/common';
+import { Controller, Get, Put, Param, ParseIntPipe, Body, Req, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { ActorActual } from '../auth/actor';
+import type { Actor } from '../auth/actor';
 import { DiagnosticosService } from './diagnosticos.service';
 import { ConRol } from '../auth/con-rol.decorator';
 
-// Los mismos roles que ya pueden ver el historial de inspecciones (RF10) pueden ver
-// el detalle de un diagnóstico. Solo Supervisor y Admin pueden validarlo (RF11):
+// Ver el detalle: cualquier usuario con sesión, filtrado por empresa (como el historial, RF10).
+// Solo Supervisor y Admin pueden validarlo (RF11):
 // el Inspector que tomó la foto no debería poder autovalidarse su propio trabajo.
-const PUEDEN_VER = ['inspector', 'supervisor', 'admin'];
 const PUEDEN_VALIDAR = ['supervisor', 'admin'];
 
 @Controller('diagnosticos')
@@ -13,9 +15,9 @@ export class DiagnosticosController {
   constructor(private readonly service: DiagnosticosService) {}
 
   @Get(':id')
-  @ConRol(...PUEDEN_VER)
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.service.findOne(id);
+  @UseGuards(AuthGuard('jwt'))
+  findOne(@Param('id', ParseIntPipe) id: number, @ActorActual() actor: Actor) {
+    return this.service.findOne(id, actor);
   }
 
   @Put(':id')

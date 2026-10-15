@@ -26,12 +26,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // de vida del token:
     //  1) Si un admin desactivó la cuenta, el token deja de funcionar.
     //  2) Si un admin cambió el rol/tipo del usuario, se usa el valor vigente.
-    const usuario = await this.usuarioRepository.findOne({ where: { id: payload.sub } });
+    const usuario = await this.usuarioRepository.findOne({ where: { id: payload.sub }, relations: { empresa: true } });
     if (!usuario || !usuario.activo) {
       throw new UnauthorizedException('Cuenta inexistente o desactivada.');
     }
 
-    // Esto inyecta { userId, email, rol, tipo_usuario } en request.user de cada petición
-    return { userId: usuario.id, email: usuario.email, rol: usuario.rol, tipo_usuario: usuario.tipo_usuario };
+    // Esto inyecta { userId, email, rol, tipo_usuario, empresa_id } en request.user de cada petición
+    return {
+      userId: usuario.id, email: usuario.email, rol: usuario.rol,
+      tipo_usuario: usuario.tipo_usuario,
+      empresa_id: usuario.empresa?.id ?? null, // para filtrar por empresa (multi-tenant)
+    };
   }
 }

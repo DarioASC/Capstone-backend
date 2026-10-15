@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Diagnostico, NivelDano } from './diagnostico.entity';
 import { EstadoInspeccion } from '../inspecciones/inspeccion.entity';
+import { Actor, puedeVerEmpresa } from '../auth/actor';
 
 @Injectable()
 export class DiagnosticosService {
@@ -48,7 +49,7 @@ export class DiagnosticosService {
   private async cargar(id: number): Promise<Diagnostico> {
     const diagnostico = await this.repo.findOne({
       where: { id },
-      relations: { inspeccion: true, validado_por: true },
+      relations: { inspeccion: { estructura: { empresa: true } }, validado_por: true },
     });
     if (!diagnostico) {
       throw new NotFoundException('Diagnóstico no encontrado.');
@@ -56,8 +57,13 @@ export class DiagnosticosService {
     return diagnostico;
   }
 
-  async findOne(id: number) {
-    return this.aVista(await this.cargar(id));
+  // 404 (y no 403) si el diagnóstico es de otra empresa: no se revela que existe.
+  async findOne(id: number, actor: Actor) {
+    const diagnostico = await this.cargar(id);
+    if (!puedeVerEmpresa(actor, diagnostico.inspeccion?.estructura?.empresa?.id)) {
+      throw new NotFoundException('Diagnóstico no encontrado.');
+    }
+    return this.aVista(diagnostico);
   }
 
   // RF11: un supervisor (o admin) confirma o corrige el nivel de daño que entregó la IA.
@@ -81,6 +87,6 @@ export class DiagnosticosService {
     diagnostico.fecha_validacion = new Date();
 
     await this.repo.save(diagnostico);
-    return this.findOne(id);
+    return this.aVista(await this.cargar(id));
   }
 }
