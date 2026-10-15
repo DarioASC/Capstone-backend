@@ -17,6 +17,12 @@ import { CorreoService } from '../correo/correo.service';
 
 // Roles que puede tener un usuario INTERNO o EXTERNO_INVITADO (según el ERS).
 export const ROLES_VALIDOS = ['admin', 'supervisor', 'inspector'];
+// Qué roles puede tener cada tipo de cuenta. Admin y supervisor son cargos del
+// equipo propio: un invitado externo (contratista/auditor) solo puede ser inspector.
+export const ROLES_POR_TIPO: Record<string, string[]> = {
+  INTERNO: ['admin', 'supervisor', 'inspector'],
+  EXTERNO_INVITADO: ['inspector'],
+};
 const LARGO_MIN_PASSWORD_ADMIN = 8;
 
 // Recuperación de contraseña: cuánto dura el link, y cuánto hay que esperar
@@ -77,6 +83,10 @@ export class UsuariosService {
     }
     if (!rol || !ROLES_VALIDOS.includes(rol)) {
       throw new BadRequestException(`Los usuarios Internos e Invitados requieren un rol válido (${ROLES_VALIDOS.join(', ')}).`);
+    }
+    const permitidos = ROLES_POR_TIPO[tipo] ?? [];
+    if (!permitidos.includes(rol)) {
+      throw new BadRequestException(`Un usuario ${tipo === TipoUsuario.INTERNO ? 'Interno' : 'Invitado externo'} solo puede tener el rol: ${permitidos.join(', ')}.`);
     }
     return rol;
   }
