@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Inspeccion, EstadoInspeccion } from './inspeccion.entity';
@@ -7,7 +7,19 @@ import { Usuario } from '../usuarios/usuario.entity';
 import { NivelDano } from '../diagnosticos/diagnostico.entity';
 import { AlmacenamientoService } from '../almacenamiento/almacenamiento.service';
 import { detectarTipoImagen, mimePorClave } from '../almacenamiento/tipo-imagen';
-import { GeminiService } from '../gemini/gemini.service';
+import { GeminiService, esErrorTransitorio } from '../gemini/gemini.service';
+import { Broker, COLAS } from '../broker/broker';
+
+// Mensaje de la cola de análisis: qué inspección analizar y en qué intento va.
+export interface MensajeAnalisis { inspeccion_id: number; intento?: number }
+
+// Si Gemini sigue saturado tras sus reintentos inmediatos, se vuelve a intentar más
+// tarde (por defecto a los 30 s, 2 min, 10 min y 30 min) antes de marcar ERROR.
+function esperasIA(): number[] {
+  const lista = (process.env.IA_REINTENTOS_MS ?? '30000,120000,600000,1800000')
+    .split(',').map(n => Number(n.trim())).filter(n => Number.isFinite(n) && n >= 0);
+  return lista.length ? lista : [30000];
+}
 import { Diagnostico } from '../diagnosticos/diagnostico.entity';
 import { Logger } from '@nestjs/common';
 import { Actor, veTodo, puedeVerEmpresa } from '../auth/actor';
@@ -24,7 +36,7 @@ const LIMITE_POR_DEFECTO = 20;
 const LIMITE_MAXIMO = 100;
 
 @Injectable()
-export class InspeccionesService {
+export class InspeccionesService implements OnModuleInit {
   constructor(
     @InjectRepository(Inspeccion)
     private repo: Repository<Inspeccion>,
@@ -34,9 +46,36 @@ export class InspeccionesService {
     private diagnosticosRepo: Repository<Diagnostico>,
     private almacenamiento: AlmacenamientoService,
     private gemini: GeminiService,
+    private broker: Broker,
   ) {}
 
   private readonly logger = new Logger(InspeccionesService.name);
+
+  // Se registra como consumidor de la cola de análisis y, si la cola no es persistente
+  // (modo memoria), recupera las inspecciones que quedaron sin analizar antes del reinicio.
+  async onModuleInit() {
+    await this.broker.suscribir<MensajeAnalisis>(COLAS.ANALISIS_IA, m => this.procesarConIA(m.inspeccion_id, m.intento ?? 1));
+    if (this.broker.modo === 'memoria') {
+      try {
+        const colgadas = await this.repo.find({ where: [{ estado_procesamiento: EstadoInspeccion.PENDIENTE }, { estado_procesamiento: EstadoInspeccion.PROCESANDO }], select: { id: true } });
+        for (const i of colgadas) await this.encolarAnalisis(i.id);
+        if (colgadas.length) this.logger.log(`Se re-encolaron ${colgadas.length} inspección(es) sin analizar.`);
+      } catch (error: any) {
+        this.logger.error(`No se pudo recuperar inspecciones pendientes: ${error?.message}`);
+      }
+    }
+  }
+
+  // Publica el pedido de análisis. Si el broker falla, la inspección queda en ERROR
+  // (visible, con botón "Reintentar") en vez de quedarse PENDIENTE para siempre.
+  private async encolarAnalisis(id: number, intento = 1, retrasoMs = 0) {
+    try {
+      await this.broker.publicar<MensajeAnalisis>(COLAS.ANALISIS_IA, { inspeccion_id: id, intento }, { retrasoMs });
+    } catch (error: any) {
+      this.logger.error(`No se pudo encolar el análisis de la inspección ${id}: ${error?.message}`);
+      await this.repo.update(id, { estado_procesamiento: EstadoInspeccion.ERROR });
+    }
+  }
 
   // Nunca devolvemos la entidad tal cual (Usuario incluye password_hash) ni la
   // clave interna del archivo: solo indicamos si hay foto y se pide por su endpoint.
@@ -190,9 +229,18 @@ export class InspeccionesService {
 
   // ---------- Análisis automático con IA (RF04) ----------
 
-  private async procesarConIA(inspeccionId: number): Promise<void> {
+  // Consumidor de la cola: si lanza, el broker reentrega el mensaje.
+  async procesarConIA(inspeccionId: number, intento = 1): Promise<void> {
     const inspeccion = await this.repo.findOne({ where: { id: inspeccionId } });
     if (!inspeccion?.imagen_url) return;
+    // Idempotencia: un mensaje duplicado o reentregado no debe crear un segundo diagnóstico.
+    // (No se carga la relación `diagnostico`: guardar la inspección con ella en null desvincularía el diagnóstico.)
+    if (inspeccion.estado_procesamiento === EstadoInspeccion.COMPLETADO) return;
+    if (await this.diagnosticosRepo.count({ where: { inspeccion: { id: inspeccionId } } }) > 0) {
+      inspeccion.estado_procesamiento = EstadoInspeccion.COMPLETADO;
+      await this.repo.save(inspeccion);
+      return;
+    }
 
     inspeccion.estado_procesamiento = EstadoInspeccion.PROCESANDO;
     await this.repo.save(inspeccion);
@@ -202,9 +250,7 @@ export class InspeccionesService {
       const mime = mimePorClave(inspeccion.imagen_url);
       const resultado = await this.gemini.analizarFoto(buffer, mime);
 
-      // create() en vez de un objeto literal: así TypeORM sabe que es una fila NUEVA
-      // y hace INSERT (con save() a secas, un objeto con forma de Diagnostico pero sin
-      // id podría interpretarse mal si la relación ya trae datos cacheados).
+      // create() en vez de un objeto literal: así TypeORM sabe que es una fila NUEVA.
       const diagnostico = this.diagnosticosRepo.create({
         inspeccion,
         nivel_dano: resultado.nivel_dano,
@@ -215,6 +261,16 @@ export class InspeccionesService {
       inspeccion.estado_procesamiento = EstadoInspeccion.COMPLETADO;
       await this.repo.save(inspeccion);
     } catch (error) {
+      const esperas = esperasIA();
+      if (esErrorTransitorio(error) && intento <= esperas.length) {
+        // Gemini saturado o sin red: no es culpa de la foto. Se vuelve a intentar más tarde.
+        const espera = esperas[intento - 1];
+        this.logger.warn(`Gemini no disponible para la inspección ${inspeccionId} (intento ${intento}); se reintenta en ${Math.round(espera / 1000)} s.`);
+        inspeccion.estado_procesamiento = EstadoInspeccion.PENDIENTE;
+        await this.repo.save(inspeccion);
+        await this.encolarAnalisis(inspeccionId, intento + 1, espera);
+        return;
+      }
       this.logger.error(`Gemini no pudo analizar la inspección ${inspeccionId}`, error as Error);
       inspeccion.estado_procesamiento = EstadoInspeccion.ERROR;
       await this.repo.save(inspeccion);
@@ -230,9 +286,7 @@ export class InspeccionesService {
     inspeccion.estado_procesamiento = EstadoInspeccion.PENDIENTE;
     await this.repo.save(inspeccion);
     const vista = await this.findOne(id, actor);
-    this.procesarConIA(id).catch(error =>
-      this.logger.error(`Fallo inesperado reintentando inspección ${id}`, error),
-    );
+    await this.encolarAnalisis(id);
     return vista;
   }
 
@@ -273,14 +327,10 @@ export class InspeccionesService {
       // "PROCESANDO" en lugar de "PENDIENTE", según qué promesa gane.
       const vista = await this.findOne(guardada.id, actor);
 
-      // RF04: el análisis se dispara en segundo plano y NO se espera aquí.
-      // La persona que sube la foto recibe la respuesta al instante (estado
-      // PENDIENTE); el resultado de la IA llega segundos después. El .catch
-      // es obligatorio: sin él, un rechazo de esta promesa "flotante" tumbaría
-      // el proceso de Node entero (unhandledRejection), no solo esta petición.
-      this.procesarConIA(guardada.id).catch(error =>
-        this.logger.error(`Fallo inesperado procesando inspección ${guardada.id}`, error),
-      );
+      // RF04: se publica un evento en el broker y NO se espera el análisis. La persona
+      // que sube la foto recibe la respuesta al instante (PENDIENTE); un consumidor
+      // procesa la cola y el resultado de la IA llega segundos después.
+      await this.encolarAnalisis(guardada.id);
 
       return vista;
     } catch (error) {

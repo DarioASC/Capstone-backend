@@ -35,6 +35,13 @@ Responde solo con el JSON pedido. No agregues texto fuera del JSON.`;
 // vale la pena reintentar. Los demás (clave inválida, imagen rechazada) no.
 const CODIGOS_TRANSITORIOS = [429, 500, 502, 503, 504];
 const INTENTOS_POR_MODELO = 3;
+
+// ¿Vale la pena volver a intentar más tarde? Sobrecarga o límite de uso de Google, o
+// una caída de red: sí. Una clave inválida o una imagen rechazada: no.
+export function esErrorTransitorio(error: any): boolean {
+  if (CODIGOS_TRANSITORIOS.includes(Number(error?.status))) return true;
+  return ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.code ?? error?.cause?.code);
+}
 const ESPERA_BASE_MS = 2000; // 2 s, 4 s, ... entre intentos
 const esperar = (ms: number) => new Promise(r => setTimeout(r, ms));
 

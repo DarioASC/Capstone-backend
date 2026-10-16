@@ -25,6 +25,7 @@ import { UmbralesModule } from './umbrales/umbrales.module';
 import { AlertasModule } from './alertas/alertas.module';
 import { RiesgosModule } from './riesgos/riesgos.module';
 import { ReportesModule } from './reportes/reportes.module';
+import { BrokerModule } from './broker/broker.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { ReportesModule } from './reportes/reportes.module';
     UmbralesModule,
     AlertasModule,
     RiesgosModule,
+    BrokerModule,
     ReportesModule,
   ],
   controllers: [AppController],

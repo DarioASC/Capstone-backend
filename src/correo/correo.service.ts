@@ -38,6 +38,11 @@ export class CorreoService {
     });
   }
 
+  // true si hay SMTP configurado (si no, no tiene sentido reintentar un envío).
+  get configurado(): boolean {
+    return this.transportador !== null;
+  }
+
   async enviar(correo: CorreoAEnviar): Promise<boolean> {
     if (!this.transportador) {
       this.logger.warn(`[Correo NO enviado, falta SMTP_*] Para: ${correo.para} | Asunto: ${correo.asunto}`);
