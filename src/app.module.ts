@@ -24,6 +24,7 @@ import { ClimaModule } from './clima/clima.module';
 import { UmbralesModule } from './umbrales/umbrales.module';
 import { AlertasModule } from './alertas/alertas.module';
 import { RiesgosModule } from './riesgos/riesgos.module';
+import { ReportesModule } from './reportes/reportes.module';
 
 @Module({
   imports: [
@@ -33,7 +34,7 @@ import { RiesgosModule } from './riesgos/riesgos.module';
       port: 3306,
       username: 'root',
       password: 'root',      // Tu contraseña correcta
-      database: 'srife_db',  // Tu base de datos original
+      database: 'sride_db',  // Tu base de datos original
       
       // 3. Agregamos TODAS las entidades al arreglo
       entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico],
@@ -52,6 +53,7 @@ import { RiesgosModule } from './riesgos/riesgos.module';
     UmbralesModule,
     AlertasModule,
     RiesgosModule,
+    ReportesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

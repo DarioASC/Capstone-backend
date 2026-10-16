@@ -34,6 +34,8 @@ async function bootstrap() {
   app.enableCors({
     origin: process.env.FRONTEND_URL ?? 'http://localhost:4200',
     credentials: true,
+    // Para que el navegador pueda leer el nombre sugerido del archivo en las descargas de reportes.
+    exposedHeaders: ['Content-Disposition'],
   });
   
   // Mantén tu línea original que es perfecta para desplegar en Azure después:
