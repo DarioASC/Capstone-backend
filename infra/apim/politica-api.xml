@@ -1,0 +1,27 @@
+<!--
+  Política de entrada del API "SRIFE" en Azure API Management.
+  Portal: API Management > APIs > SRIFE > All operations > Inbound processing > </> (editor de código)
+  Pega TODO este contenido. Requiere crear antes el "Named value" secreto: gateway-key
+-->
+<policies>
+  <inbound>
+    <base />
+    <!-- Límite de uso: 120 peticiones por minuto por IP. Si el portal rechaza esta línea
+         (depende del nivel de API Management), elimínala: el resto funciona igual. -->
+    <rate-limit-by-key calls="120" renewal-period="60" counter-key="@(context.Request.IpAddress)" />
+    <!-- Clave que el backend exige (GATEWAY_SECRET). Así nadie puede saltarse el gateway
+         llamando directo a la URL del backend. -->
+    <set-header name="x-gateway-key" exists-action="override">
+      <value>{{gateway-key}}</value>
+    </set-header>
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

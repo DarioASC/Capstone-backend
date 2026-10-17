@@ -26,6 +26,12 @@ async function bootstrap() {
   validarVariablesDeEntorno();
   const app = await NestFactory.create(AppModule);
   
+  // Detrás de un API Gateway / balanceador (TRUST_PROXY=1) Express confía en X-Forwarded-*,
+  // necesario para que las cookies Secure y la IP del cliente se interpreten bien.
+  if (process.env.TRUST_PROXY) {
+    (app.getHttpAdapter().getInstance() as any).set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+  }
+
   // Lee las cookies de cada petición (ahí viaja el JWT).
   app.use(cookieParser());
 

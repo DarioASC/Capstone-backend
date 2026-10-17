@@ -26,16 +26,22 @@ import { AlertasModule } from './alertas/alertas.module';
 import { RiesgosModule } from './riesgos/riesgos.module';
 import { ReportesModule } from './reportes/reportes.module';
 import { BrokerModule } from './broker/broker.module';
+import { AuthModule } from './auth/auth.module';
+import { GatewayGuard } from './auth/gateway.guard';
+import { APP_GUARD } from '@nestjs/core';
 
 @Module({
   imports: [
     TypeOrmModule.forRoot({
       type: 'mysql',
-      host: 'localhost',
-      port: 3306,
-      username: 'root',
-      password: 'root',      // Tu contraseña correcta
-      database: 'sride_db',  // Tu base de datos original
+      // Por variables de entorno (Docker / nube); los valores por defecto son los de desarrollo local.
+      host: process.env.DB_HOST ?? 'localhost',
+      port: Number(process.env.DB_PORT ?? 3306),
+      username: process.env.DB_USER ?? 'root',
+      password: process.env.DB_PASSWORD ?? 'root',
+      database: process.env.DB_NAME ?? 'sride_db',
+      // Azure Database for MySQL exige TLS: DB_SSL=true.
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
       
       // 3. Agregamos TODAS las entidades al arreglo
       entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico],
@@ -45,6 +51,7 @@ import { BrokerModule } from './broker/broker.module';
     
     // 4. Cargamos tus módulos funcionales
     EstructurasModule,
+    AuthModule,
     UsuariosModule,
     EmpresasModule,
     InspeccionesModule,
@@ -58,6 +65,6 @@ import { BrokerModule } from './broker/broker.module';
     ReportesModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_GUARD, useClass: GatewayGuard }],
 })
 export class AppModule {}

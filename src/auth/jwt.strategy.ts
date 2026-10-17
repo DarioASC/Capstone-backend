@@ -3,8 +3,8 @@ import { PassportStrategy } from '@nestjs/passport';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { extraerJwtDeCookie } from '../auth/cookie-sesion';
-import { Usuario } from './usuario.entity';
+import { extraerJwtDeCookie } from './cookie-sesion';
+import { Usuario } from '../usuarios/usuario.entity';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {

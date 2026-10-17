@@ -3,7 +3,7 @@ import { UsuariosService } from './usuarios.service';
 
 function crear() {
   const repo: any = { findOne: jest.fn(async () => null), create: jest.fn((x: any) => x), save: jest.fn(async (x: any) => x) };
-  return new UsuariosService(repo, repo, {} as any, {} as any);
+  return new UsuariosService(repo, repo);
 }
 const dto = (tipo: string, rol: string) => ({ nombre: 'X', email: `${tipo}${rol}@x.cl`, password: 'clave12345', tipo_usuario: tipo, rol });
 

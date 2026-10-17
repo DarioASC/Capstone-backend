@@ -7,7 +7,7 @@ function crear(usuario: any, otrosAdmins = 1) {
     save: jest.fn(async (x: any) => x),
     count: jest.fn(async () => otrosAdmins),
   };
-  return { svc: new UsuariosService(repo, {} as any, {} as any, {} as any), repo };
+  return { svc: new UsuariosService(repo, {} as any), repo };
 }
 const u = (extra: any = {}) => ({ id: 1, nombre: 'Ana', email: 'a@x.cl', password_hash: 'h', google_id: 'g',
   tipo_usuario: 'EXTERNO_CLIENTE', rol: null, activo: true, anonimizado: false, reset_token: 't', reset_token_expira: new Date(),

@@ -11,7 +11,7 @@ function crear(empresas: any[], usuario: any) {
   const empresaRepo: any = {
     findOne: jest.fn(async ({ where }: any) => empresas.find(e => e.id === where.id) ?? null),
   };
-  return new UsuariosService(usuarioRepo, empresaRepo, {} as any, {} as any);
+  return new UsuariosService(usuarioRepo, empresaRepo);
 }
 
 const base = () => ({ id: 2, nombre: 'U', email: 'u@x.cl', tipo_usuario: TipoUsuario.INTERNO, rol: 'inspector', activo: true, empresa: null });

@@ -9,4 +9,10 @@ export class AppController {
   getHello(): string {
     return this.appService.getHello();
   }
+
+  // Sondeo de salud para el API Gateway / contenedor (público, sin datos sensibles).
+  @Get('salud')
+  salud() {
+    return { estado: 'ok', hora: new Date().toISOString() };
+  }
 }
