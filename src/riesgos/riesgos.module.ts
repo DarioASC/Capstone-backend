@@ -1,3 +1,4 @@
+import { SismosModule } from '../sismos/sismos.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Estructura } from '../estructuras/estructura.entity';
@@ -8,7 +9,7 @@ import { ClimaModule } from '../clima/clima.module';
 import { AlertasModule } from '../alertas/alertas.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Estructura, Umbral]), ClimaModule, AlertasModule],
+  imports: [TypeOrmModule.forFeature([Estructura, Umbral]), ClimaModule, AlertasModule, SismosModule],
   controllers: [RiesgosController],
   providers: [RiesgosService],
 })

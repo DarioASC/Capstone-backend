@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Estructura } from '../estructuras/estructura.entity';
 import { ClimaService } from '../clima/clima.service';
 import { AlertasService } from '../alertas/alertas.service';
+import { SismosService, Sismo, configSismos, distanciaKm } from '../sismos/sismos.service';
 
 // Estos dos valores los pone y quita SOLO este servicio automáticamente.
 // 'Precaucion' y 'Peligro' (ver estructuras.service.ts) son criterio manual del
@@ -18,6 +19,7 @@ export interface ResumenEvaluacion {
   estructuras_evaluadas: number;
   sin_umbral_configurado: number;
   alertas_generadas: number;
+  alertas_sismicas: number;
   vueltas_a_la_normalidad: number;
   errores: { estructura_id: number; motivo: string }[];
 }
@@ -47,6 +49,7 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Estructura) private estructurasRepo: Repository<Estructura>,
     private alertas: AlertasService,
     private clima: ClimaService,
+    private sismos: SismosService,
   ) {}
 
   onModuleInit() {
@@ -67,11 +70,11 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
   async evaluarTodas(): Promise<ResumenEvaluacion> {
     if (this.corriendo) {
       this.logger.warn('Evaluación anterior aún en curso; se omite este ciclo.');
-      return { estructuras_evaluadas: 0, sin_umbral_configurado: 0, alertas_generadas: 0, vueltas_a_la_normalidad: 0, errores: [] };
+      return { estructuras_evaluadas: 0, sin_umbral_configurado: 0, alertas_generadas: 0, alertas_sismicas: 0, vueltas_a_la_normalidad: 0, errores: [] };
     }
     this.corriendo = true;
     const resumen: ResumenEvaluacion = {
-      estructuras_evaluadas: 0, sin_umbral_configurado: 0, alertas_generadas: 0, vueltas_a_la_normalidad: 0, errores: [],
+      estructuras_evaluadas: 0, sin_umbral_configurado: 0, alertas_generadas: 0, alertas_sismicas: 0, vueltas_a_la_normalidad: 0, errores: [],
     };
     try {
       const estructuras = await this.estructurasRepo.find({ where: { activo: true }, relations: { tipo_estructura: true } });
@@ -90,12 +93,48 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
           this.logger.error(`No se pudo evaluar el clima de la estructura ${estructura.id} (${estructura.nombre}): ${error?.message}`);
         }
       }
+      await this.evaluarSismos(estructuras, resumen);
+
       if (resumen.alertas_generadas > 0 || resumen.errores.length > 0) {
         this.logger.log(`Evaluación de riesgos: ${resumen.estructuras_evaluadas} evaluadas, ${resumen.alertas_generadas} alerta(s) nueva(s), ${resumen.errores.length} error(es).`);
       }
       return resumen;
     } finally {
       this.corriendo = false;
+    }
+  }
+
+  // Actividad sísmica: una sola consulta a USGS y se cruza con cada estructura por distancia.
+  // Un fallo aquí nunca afecta a la vigilancia climática. No cambia el estado de riesgo de la
+  // estructura (eso es criterio del administrador); solo emite la alerta, una vez por sismo.
+  private async evaluarSismos(estructuras: Estructura[], resumen: ResumenEvaluacion) {
+    const config = configSismos();
+    let recientes: Sismo[];
+    try {
+      recientes = await this.sismos.recientes(config);
+    } catch (error: any) {
+      resumen.errores.push({ estructura_id: 0, motivo: `Sismos: ${error?.message}` });
+      this.logger.error(`No se pudo consultar la actividad sísmica: ${error?.message}`);
+      return;
+    }
+    for (const estructura of estructuras) {
+      for (const sismo of recientes) {
+        try {
+          const km = distanciaKm(Number(estructura.latitud), Number(estructura.longitud), sismo.latitud, sismo.longitud);
+          if (km > config.radioKm) continue;
+          if (await this.alertas.existeEvento(estructura.id, sismo.id)) continue;
+          const hora = sismo.fecha.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+          await this.alertas.crear(
+            estructura,
+            `Sismo de magnitud ${sismo.magnitud.toFixed(1)} a ${Math.round(km)} km de la estructura (${sismo.lugar}), ${hora}. Revisar posibles daños.`,
+            'SISMO',
+            sismo.id,
+          );
+          resumen.alertas_sismicas++;
+        } catch (error: any) {
+          resumen.errores.push({ estructura_id: estructura.id, motivo: `Sismo ${sismo.id}: ${error?.message}` });
+        }
+      }
     }
   }
 

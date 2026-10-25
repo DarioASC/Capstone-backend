@@ -16,10 +16,22 @@ export class Alerta {
   @CreateDateColumn({ name: 'fecha_emision' })
   fecha_emision: Date;
 
+  // 'CLIMA' (umbral de viento/lluvia superado) o 'SISMO' (sismo cercano, USGS).
+  @Column({ type: 'varchar', length: 10, default: 'CLIMA' })
+  tipo: string;
+
+  // Para alertas de sismo: id del evento en USGS. Evita alertar dos veces el mismo sismo.
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  evento_externo_id: string | null;
+
   @Column({ length: 500 })
   descripcion: string;
 
-  // true cuando ya se envió la notificación (correo/SMS) al administrador.
+  // true cuando ya se envió la notificación por correo.
   @Column({ default: false })
   notificada: boolean;
+
+  // Si el broker reintenta, no se vuelve a enviar un correo ya enviado.
+  @Column({ default: false })
+  correo_enviado: boolean;
 }

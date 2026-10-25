@@ -30,8 +30,8 @@ export class AlertasService implements OnModuleInit {
   // RF01, de punta a punta: guarda la alerta y publica un evento en el broker; un
   // consumidor envía el correo a los administradores. La alerta queda guardada de
   // inmediato y el correo no puede tumbar el ciclo de vigilancia climática.
-  async crear(estructura: Estructura, descripcion: string): Promise<Alerta> {
-    const alerta = await this.repo.save(this.repo.create({ estructura, descripcion, notificada: false }));
+  async crear(estructura: Estructura, descripcion: string, tipo: 'CLIMA' | 'SISMO' = 'CLIMA', eventoExternoId: string | null = null): Promise<Alerta> {
+    const alerta = await this.repo.save(this.repo.create({ estructura, descripcion: descripcion.slice(0, 500), tipo, evento_externo_id: eventoExternoId, notificada: false }));
     try {
       await this.broker.publicar(COLAS.NOTIFICACIONES, { alerta_id: alerta.id });
     } catch (error: any) {
@@ -40,32 +40,47 @@ export class AlertasService implements OnModuleInit {
     return alerta;
   }
 
-  // Consumidor de la cola de notificaciones. Si lanza, el broker reintenta.
+  // Consumidor de la cola de notificaciones (RF01): avisa por correo a los administradores.
+  // Si falla, el avance se guarda y se lanza el error para que el broker reintente.
   async notificar(alertaId: number): Promise<void> {
     const alerta = await this.repo.findOne({ where: { id: alertaId }, relations: { estructura: true } });
     if (!alerta || alerta.notificada) return; // idempotente
     const admins = await this.usuariosRepo.find({
       where: { tipo_usuario: TipoUsuario.INTERNO, rol: 'admin', activo: true },
     });
-    const destinatarios = admins.map(a => a.email).filter(Boolean);
-    if (destinatarios.length === 0) {
+    if (admins.length === 0) {
       this.logger.warn(`Alerta ${alerta.id} generada, pero no hay administradores activos a quién notificar.`);
       return;
     }
-    if (!this.correo.configurado) {
-      this.logger.warn(`Alerta ${alerta.id}: no hay SMTP configurado, no se envía correo.`);
+    const correos = admins.map(a => a.email).filter(Boolean);
+    const correoActivo = this.correo.configurado && correos.length > 0;
+    if (!correoActivo) {
+      this.logger.warn(`Alerta ${alerta.id}: no hay canal de correo disponible (falta SMTP_*), no se notifica.`);
       return;
     }
+
     const nombre = alerta.estructura?.nombre ?? 'estructura';
-    const enviado = await this.correo.enviar({
-      para: destinatarios,
-      asunto: `[SRIFE] Alerta climática: ${nombre}`,
-      texto: `Se generó una alerta para la estructura "${nombre}":\n\n${alerta.descripcion}\n\nRevisa el panel de Alertas en SRIFE para más detalles.`,
-      html: `<p>Se generó una alerta para la estructura <strong>${nombre}</strong>:</p><p>${alerta.descripcion}</p><p>Revisa el panel de Alertas en SRIFE para más detalles.</p>`,
-    });
-    if (!enviado) throw new Error('El servidor de correo rechazó el envío.'); // el broker reintenta
-    alerta.notificada = true;
-    await this.repo.save(alerta);
+    const fallos: string[] = [];
+
+    if (correoActivo && !alerta.correo_enviado) {
+      const enviado = await this.correo.enviar({
+        para: correos,
+        asunto: `[SRIFE] Alerta ${alerta.tipo === 'SISMO' ? 'sísmica' : 'climática'}: ${nombre}`,
+        texto: `Se generó una alerta para la estructura "${nombre}":\n\n${alerta.descripcion}\n\nRevisa el panel de Alertas en SRIFE para más detalles.`,
+        html: `<p>Se generó una alerta para la estructura <strong>${nombre}</strong>:</p><p>${alerta.descripcion}</p><p>Revisa el panel de Alertas en SRIFE para más detalles.</p>`,
+      });
+      if (enviado) alerta.correo_enviado = true;
+      else fallos.push('correo');
+    }
+
+    alerta.notificada = fallos.length === 0 && alerta.correo_enviado;
+    await this.repo.save(alerta); // se guarda el avance aunque haya fallos
+    if (fallos.length > 0) throw new Error(`Falló el envío de: ${fallos.join(', ')}.`); // el broker reintenta
+  }
+
+  // ¿Ya se alertó este evento externo (p. ej. un sismo) para esta estructura?
+  async existeEvento(estructuraId: number, eventoExternoId: string): Promise<boolean> {
+    return (await this.repo.count({ where: { estructura: { id: estructuraId }, evento_externo_id: eventoExternoId } })) > 0;
   }
 
   private aVista(a: Alerta) {
@@ -73,6 +88,7 @@ export class AlertasService implements OnModuleInit {
       id: a.id,
       estructura: a.estructura ? { id: a.estructura.id, nombre: a.estructura.nombre } : null,
       fecha_emision: a.fecha_emision,
+      tipo: a.tipo,
       descripcion: a.descripcion,
       notificada: a.notificada,
     };
@@ -88,11 +104,17 @@ export class AlertasService implements OnModuleInit {
     const pagina = Math.max(1, Number(q?.pagina) || 1);
     const limite = Math.min(Number(q?.limite) || LIMITE_POR_DEFECTO, LIMITE_MAXIMO);
 
+    const tipo = q?.tipo !== undefined && q?.tipo !== '' ? String(q.tipo).toUpperCase() : undefined;
+    if (tipo !== undefined && !['CLIMA', 'SISMO'].includes(tipo)) {
+      throw new BadRequestException('El filtro "tipo" debe ser CLIMA o SISMO.');
+    }
+
     const qb = this.repo
       .createQueryBuilder('a')
       .leftJoin('a.estructura', 'e').addSelect(['e.id', 'e.nombre'])
       .orderBy('a.fecha_emision', 'DESC');
     if (estructuraId) qb.andWhere('e.id = :estructuraId', { estructuraId });
+    if (tipo) qb.andWhere('a.tipo = :tipo', { tipo });
 
     const [filas, total] = await qb.skip((pagina - 1) * limite).take(limite).getManyAndCount();
     return {
