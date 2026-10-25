@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableE
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Estructura } from './estructura.entity';
+import { ClimaService } from '../clima/clima.service';
 import { GeminiService, esErrorTransitorio } from '../gemini/gemini.service';
 
 const VIENTO_MAX_RAZONABLE = 400; // mismos límites que el umbral por tipo
@@ -16,6 +17,7 @@ export class UmbralEstructuraService {
   constructor(
     @InjectRepository(Estructura) private repo: Repository<Estructura>,
     private gemini: GeminiService,
+    private clima: ClimaService,
   ) {}
 
   private entero(valor: any, nombre: string, max: number): number {
@@ -53,6 +55,17 @@ export class UmbralEstructuraService {
     e.umbral_lluvia_mm = null;
     await this.repo.save(e);
     return this.respuesta(e);
+  }
+
+  // Clima actual EN LA UBICACIÓN de la estructura (a su altura), para ayudar a elegir el umbral.
+  async climaActual(id: number) {
+    const e = await this.cargar(id);
+    try {
+      return await this.clima.obtenerCondicion(Number(e.latitud), Number(e.longitud), e.altura_m !== null && e.altura_m !== undefined ? Number(e.altura_m) : null);
+    } catch (error: any) {
+      this.logger.warn(`No se pudo obtener el clima de la estructura ${id}: ${error?.message}`);
+      throw new ServiceUnavailableException('No se pudo consultar el clima en este momento.');
+    }
   }
 
   // No guarda nada: solo propone. El administrador decide si lo acepta (PUT).

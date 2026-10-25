@@ -100,11 +100,11 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async evaluarUna(estructura: Estructura, umbral: UmbralEfectivo, resumen: ResumenEvaluacion) {
-    const condicion = await this.clima.obtenerCondicion(estructura.latitud, estructura.longitud);
+    const condicion = await this.clima.obtenerCondicion(estructura.latitud, estructura.longitud, estructura.altura_m);
     const excedeViento = condicion.viento_kmh > umbral.viento_max_kmh;
     const excedeLluvia = condicion.lluvia_mm > umbral.lluvia_max_mm;
     this.logger.log(
-      `[${estructura.nombre}] clima actual: viento ${condicion.viento_kmh} km/h (umbral ${umbral.viento_max_kmh}), ` +
+      `[${estructura.nombre}] clima actual: viento ${condicion.viento_kmh} km/h a ${condicion.altura_viento_m} m (umbral ${umbral.viento_max_kmh}), ` +
       `lluvia ${condicion.lluvia_mm} mm (umbral ${umbral.lluvia_max_mm}), estado actual: ${estructura.estado_riesgo}.`,
     );
 
@@ -113,7 +113,7 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
       // mientras la tormenta continúa: si no, se llenaría de alertas repetidas.
       if (estructura.estado_riesgo !== ESTADO_EN_RIESGO) {
         const partes: string[] = [];
-        if (excedeViento) partes.push(`viento de ${condicion.viento_kmh} km/h supera el umbral de ${umbral.viento_max_kmh} km/h`);
+        if (excedeViento) partes.push(`viento de ${condicion.viento_kmh} km/h (a ${condicion.altura_viento_m} m de altura${condicion.rafaga_kmh !== null ? `, ráfagas de ${condicion.rafaga_kmh} km/h` : ''}) supera el umbral de ${umbral.viento_max_kmh} km/h`);
         if (excedeLluvia) partes.push(`lluvia de ${condicion.lluvia_mm} mm supera el umbral de ${umbral.lluvia_max_mm} mm`);
 
         // AlertasService guarda la alerta Y dispara el correo a los administradores

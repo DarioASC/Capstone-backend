@@ -8,13 +8,14 @@ import { EstructurasController } from './estructuras.controller';
 import { ObservacionEstructura } from './observacion.entity';
 import { ObservacionesService } from './observaciones.service';
 import { ObservacionesController } from './observaciones.controller';
+import { ClimaModule } from '../clima/clima.module';
 import { GeminiModule } from '../gemini/gemini.module';
 import { UmbralEstructuraService } from './umbral-estructura.service';
 import { UmbralEstructuraController } from './umbral-estructura.controller';
 
 @Module({
   // TipoEstructura se necesita para validar que el tipo elegido exista.
-  imports: [TypeOrmModule.forFeature([Empresa, Estructura, TipoEstructura, ObservacionEstructura]), GeminiModule],
+  imports: [TypeOrmModule.forFeature([Empresa, Estructura, TipoEstructura, ObservacionEstructura]), GeminiModule, ClimaModule],
   controllers: [EstructurasController, ObservacionesController, UmbralEstructuraController],
   providers: [EstructurasService, ObservacionesService, UmbralEstructuraService],
   exports: [EstructurasService],

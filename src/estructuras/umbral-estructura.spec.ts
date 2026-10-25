@@ -10,7 +10,8 @@ function armar(estructura: any, sugerencia?: any, errorIA?: any) {
   const gemini: any = {
     sugerirUmbral: vi.fn(async () => { if (errorIA) throw errorIA; return sugerencia; }),
   };
-  return { servicio: new UmbralEstructuraService(repo, gemini), repo, gemini };
+  const clima: any = { obtenerCondicion: vi.fn(async () => ({ viento_kmh: 30, altura_viento_m: 10, rafaga_kmh: 40, lluvia_mm: 0, elevacion_m: 500 })) };
+  return { clima, servicio: new UmbralEstructuraService(repo, gemini, clima), repo, gemini };
 }
 const base = () => ({ id: 1, nombre: 'T', activo: true, latitud: -33, longitud: -70, tipo_estructura: { id: 2, nombre: 'Torre' },
   umbral_viento_kmh: null, umbral_lluvia_mm: null, material: 'Acero', altura_m: 30, anio_construccion: null,
@@ -62,6 +63,20 @@ describe('UmbralEstructuraService', () => {
   it('si la IA falla: 503 con mensaje amigable', async () => {
     const { servicio } = armar(base(), undefined, Object.assign(new Error('x'), { status: 503 }));
     await expect(servicio.sugerir(1)).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
+describe('climaActual', () => {
+  it('consulta el clima con la ubicación y la altura de la estructura', async () => {
+    const { servicio, clima } = armar({ ...base(), altura_m: '60.00' });
+    const r = await servicio.climaActual(1);
+    expect(clima.obtenerCondicion).toHaveBeenCalledWith(-33, -70, 60);
+    expect(r.viento_kmh).toBe(30);
+  });
+  it('si el proveedor falla: 503', async () => {
+    const { servicio, clima } = armar(base());
+    clima.obtenerCondicion.mockRejectedValue(new Error('caído'));
+    await expect(servicio.climaActual(1)).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
 

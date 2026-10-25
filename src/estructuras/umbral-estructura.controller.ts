@@ -1,4 +1,4 @@
-import { Controller, Put, Delete, Post, Body, Param, ParseIntPipe, UseGuards } from '@nestjs/common';
+import { Controller, Get, Put, Delete, Post, Body, Param, ParseIntPipe, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { UmbralEstructuraService } from './umbral-estructura.service';
 import { SoloAdminInterno } from '../auth/admin-interno.decorator';
@@ -9,6 +9,11 @@ import { SoloAdminInterno } from '../auth/admin-interno.decorator';
 @SoloAdminInterno()
 export class UmbralEstructuraController {
   constructor(private readonly service: UmbralEstructuraService) {}
+
+  @Get('clima')
+  clima(@Param('id', ParseIntPipe) id: number) {
+    return this.service.climaActual(id);
+  }
 
   @Put()
   fijar(@Param('id', ParseIntPipe) id: number, @Body() dto: any) {
