@@ -11,6 +11,7 @@ import { TipoEstructura } from './tipos-estructura/tipo-estructura.entity';
 import { Inspeccion } from './inspecciones/inspeccion.entity'; 
 import { Umbral } from './umbrales/umbral.entity';
 import { Alerta } from './alertas/alerta.entity';
+import { ObservacionEstructura } from './estructuras/observacion.entity';
 import { Diagnostico } from './diagnosticos/diagnostico.entity';
 
 // 2. Módulos
@@ -44,7 +45,7 @@ import { APP_GUARD } from '@nestjs/core';
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
       
       // 3. Agregamos TODAS las entidades al arreglo
-      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico],
+      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico, ObservacionEstructura],
       
       synchronize: true, 
     }),

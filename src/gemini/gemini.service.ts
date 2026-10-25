@@ -45,6 +45,66 @@ export function esErrorTransitorio(error: any): boolean {
 const ESPERA_BASE_MS = 2000; // 2 s, 4 s, ... entre intentos
 const esperar = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+
+// ---------- Sugerencia de umbral por estructura ----------
+export interface FichaParaIA {
+  nombre: string;
+  tipo: string | null;
+  latitud: number;
+  longitud: number;
+  material: string | null;
+  altura_m: number | null;
+  anio_construccion: number | null;
+  estado_conservacion: string | null;
+  viento_diseno_kmh: number | null;
+  descripcion_tecnica: string | null;
+}
+
+export interface SugerenciaUmbral {
+  viento_max_kmh: number;
+  lluvia_max_mm: number;
+  justificacion: string;
+  modelo: string;
+}
+
+const ESQUEMA_UMBRAL = {
+  type: Type.OBJECT,
+  properties: {
+    viento_max_kmh: { type: Type.INTEGER },
+    lluvia_max_mm: { type: Type.INTEGER },
+    justificacion: { type: Type.STRING },
+  },
+  required: ['viento_max_kmh', 'lluvia_max_mm', 'justificacion'],
+};
+
+function construirPromptUmbral(f: FichaParaIA): string {
+  const dato = (v: unknown, unidad = '') => (v === null || v === undefined || v === '' ? 'no informado' : `${v}${unidad}`);
+  return `Eres un ingeniero estructural especialista en cargas de viento y lluvia sobre infraestructura en Chile.
+Un sistema de gestión de riesgos necesita un UMBRAL DE ALERTA para UNA estructura concreta: los valores de
+viento y lluvia a partir de los cuales conviene avisar al administrador para que tome precauciones.
+
+Datos de la estructura:
+- Nombre: ${f.nombre}
+- Tipo: ${dato(f.tipo)}
+- Ubicación: latitud ${f.latitud}, longitud ${f.longitud}
+- Material: ${dato(f.material)}
+- Altura: ${dato(f.altura_m, ' m')}
+- Año de construcción: ${dato(f.anio_construccion)}
+- Estado de conservación: ${dato(f.estado_conservacion)}
+- Viento de diseño según plano o ingeniero: ${dato(f.viento_diseno_kmh, ' km/h')}
+- Descripción técnica: ${dato(f.descripcion_tecnica)}
+
+Criterios:
+- El umbral debe ser PRUDENTE: claramente inferior al nivel que podría causar daño, para dar tiempo de reacción.
+- Más altura implica más exposición al viento. Mayor antigüedad o peor estado de conservación implican un umbral más bajo.
+- Si existe viento de diseño, el umbral de viento debe quedar claramente por debajo de ese valor.
+- La lluvia se mide como milímetros de precipitación informados por el proveedor meteorológico en el momento de la consulta (aprox. una hora).
+- Si faltan datos, usa supuestos prudentes y dilo en la justificación.
+- viento_max_kmh: entero entre 20 y 200. lluvia_max_mm: entero entre 5 y 200.
+- justificacion: en español, máximo 500 caracteres, indicando qué datos pesaron y qué supuestos hiciste.
+Responde solo con el JSON pedido.`;
+}
+
 @Injectable()
 export class GeminiService {
   private readonly logger = new Logger(GeminiService.name);
@@ -66,37 +126,13 @@ export class GeminiService {
       throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
     }
 
-    const modelos = [this.modelo];
-    if (this.modeloRespaldo && this.modeloRespaldo !== this.modelo) modelos.push(this.modeloRespaldo);
-
-    let respuesta: any;
-    let modeloUsado = this.modelo;
-    let ultimoError: any;
-    exterior: for (const modelo of modelos) {
-      for (let intento = 1; intento <= INTENTOS_POR_MODELO; intento++) {
-        try {
-          respuesta = await this.cliente.models.generateContent({
-            model: modelo,
-            contents: [
-              { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
-              { text: INSTRUCCION },
-            ],
-            config: {
-              responseMimeType: 'application/json',
-              responseSchema: ESQUEMA_RESPUESTA,
-            },
-          });
-          modeloUsado = modelo;
-          break exterior;
-        } catch (error: any) {
-          ultimoError = error;
-          if (!CODIGOS_TRANSITORIOS.includes(Number(error?.status))) throw error; // no es temporal
-          this.logger.warn(`Gemini (${modelo}) respondió ${error.status}; intento ${intento}/${INTENTOS_POR_MODELO}.`);
-          if (intento < INTENTOS_POR_MODELO) await esperar(ESPERA_BASE_MS * 2 ** (intento - 1));
-        }
-      }
-    }
-    if (!respuesta) throw ultimoError;
+    const { respuesta, modeloUsado } = await this.generarConReintentos(
+      [
+        { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
+        { text: INSTRUCCION },
+      ],
+      { responseMimeType: 'application/json', responseSchema: ESQUEMA_RESPUESTA },
+    );
 
     const texto = respuesta.text;
     if (!texto) {
@@ -126,5 +162,52 @@ export class GeminiService {
         analizado_en: new Date().toISOString(),
       }),
     };
+  }
+
+  // Llama a Gemini con reintentos ante errores temporales y, si el modelo principal sigue
+  // saturado, prueba el de respaldo. Lo usan tanto el análisis de fotos como las sugerencias.
+  private async generarConReintentos(contents: any[], config: any): Promise<{ respuesta: any; modeloUsado: string }> {
+    if (!this.cliente) {
+      throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
+    }
+    const modelos = [this.modelo];
+    if (this.modeloRespaldo && this.modeloRespaldo !== this.modelo) modelos.push(this.modeloRespaldo);
+
+    let ultimoError: any;
+    for (const modelo of modelos) {
+      for (let intento = 1; intento <= INTENTOS_POR_MODELO; intento++) {
+        try {
+          const respuesta = await this.cliente.models.generateContent({ model: modelo, contents, config });
+          return { respuesta, modeloUsado: modelo };
+        } catch (error: any) {
+          ultimoError = error;
+          if (!CODIGOS_TRANSITORIOS.includes(Number(error?.status))) throw error; // no es temporal
+          this.logger.warn(`Gemini (${modelo}) respondió ${error.status}; intento ${intento}/${INTENTOS_POR_MODELO}.`);
+          if (intento < INTENTOS_POR_MODELO) await esperar(ESPERA_BASE_MS * 2 ** (intento - 1));
+        }
+      }
+    }
+    throw ultimoError;
+  }
+
+  // Sugiere un umbral de viento y lluvia para UNA estructura a partir de su ficha técnica.
+  // Es solo una ayuda: quien lo recibe decide si lo acepta, lo corrige o lo descarta.
+  async sugerirUmbral(ficha: FichaParaIA): Promise<SugerenciaUmbral> {
+    const { respuesta, modeloUsado } = await this.generarConReintentos(
+      [{ text: construirPromptUmbral(ficha) }],
+      { responseMimeType: 'application/json', responseSchema: ESQUEMA_UMBRAL },
+    );
+    const texto = respuesta.text;
+    if (!texto) throw new Error('Gemini no devolvió contenido para la sugerencia.');
+    let datos: any;
+    try { datos = JSON.parse(texto); } catch { throw new Error('La respuesta de Gemini no es un JSON válido.'); }
+
+    const viento = Math.round(Number(datos.viento_max_kmh));
+    const lluvia = Math.round(Number(datos.lluvia_max_mm));
+    if (!Number.isFinite(viento) || viento < 1 || viento > 400 || !Number.isFinite(lluvia) || lluvia < 1 || lluvia > 1000) {
+      throw new Error('Gemini devolvió valores de umbral fuera de rango.');
+    }
+    this.logger.log(`Sugerencia de umbral generada (${modeloUsado}): viento ${viento} km/h, lluvia ${lluvia} mm.`);
+    return { viento_max_kmh: viento, lluvia_max_mm: lluvia, justificacion: String(datos.justificacion ?? '').slice(0, 800), modelo: modeloUsado };
   }
 }

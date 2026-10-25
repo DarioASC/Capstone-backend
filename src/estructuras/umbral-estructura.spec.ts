@@ -1,0 +1,76 @@
+import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { UmbralEstructuraService } from './umbral-estructura.service';
+import { umbralEfectivo } from '../riesgos/riesgos.service';
+
+function armar(estructura: any, sugerencia?: any, errorIA?: any) {
+  const repo: any = {
+    findOne: vi.fn(async () => estructura),
+    save: vi.fn(async (e: any) => e),
+  };
+  const gemini: any = {
+    sugerirUmbral: vi.fn(async () => { if (errorIA) throw errorIA; return sugerencia; }),
+  };
+  return { servicio: new UmbralEstructuraService(repo, gemini), repo, gemini };
+}
+const base = () => ({ id: 1, nombre: 'T', activo: true, latitud: -33, longitud: -70, tipo_estructura: { id: 2, nombre: 'Torre' },
+  umbral_viento_kmh: null, umbral_lluvia_mm: null, material: 'Acero', altura_m: 30, anio_construccion: null,
+  estado_conservacion: null, viento_diseno_kmh: null, descripcion_tecnica: null });
+
+describe('UmbralEstructuraService', () => {
+  it('fija un umbral válido', async () => {
+    const { servicio } = armar(base());
+    expect(await servicio.fijar(1, { viento_max_kmh: 70, lluvia_max_mm: 20 })).toEqual({ id: 1, umbral_viento_kmh: 70, umbral_lluvia_mm: 20 });
+  });
+  it.each([
+    [{ viento_max_kmh: 0, lluvia_max_mm: 20 }], [{ viento_max_kmh: 70 }], [{ viento_max_kmh: 70.5, lluvia_max_mm: 20 }],
+    [{ viento_max_kmh: 401, lluvia_max_mm: 20 }], [{ viento_max_kmh: 70, lluvia_max_mm: 1001 }], [{ viento_max_kmh: 'a', lluvia_max_mm: 1 }],
+  ])('rechaza %j', async (dto) => {
+    const { servicio, repo } = armar(base());
+    await expect(servicio.fijar(1, dto)).rejects.toBeInstanceOf(BadRequestException);
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+  it('quitar deja la estructura sin umbral', async () => {
+    const e = { ...base(), umbral_viento_kmh: 70, umbral_lluvia_mm: 20 };
+    const { servicio } = armar(e);
+    expect(await servicio.quitar(1)).toEqual({ id: 1, umbral_viento_kmh: null, umbral_lluvia_mm: null });
+  });
+  it('estructura inexistente o dada de baja: 404', async () => {
+    await expect(armar(null).servicio.fijar(1, {})).rejects.toBeInstanceOf(NotFoundException);
+    await expect(armar({ ...base(), activo: false }).servicio.quitar(1)).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it('sugerir sin datos de ficha: 400 y no llama a la IA', async () => {
+    const e = { ...base(), material: null, altura_m: null };
+    const { servicio, gemini } = armar(e);
+    await expect(servicio.sugerir(1)).rejects.toBeInstanceOf(BadRequestException);
+    expect(gemini.sugerirUmbral).not.toHaveBeenCalled();
+  });
+  it('sugerir NO guarda nada y pasa la ficha', async () => {
+    const { servicio, repo, gemini } = armar(base(), { viento_max_kmh: 60, lluvia_max_mm: 20, justificacion: 'ok', modelo: 'm' });
+    const r = await servicio.sugerir(1);
+    expect(r.viento_max_kmh).toBe(60);
+    expect(repo.save).not.toHaveBeenCalled();
+    const ficha = (gemini.sugerirUmbral.mock.calls[0] as any)[0];
+    expect(ficha).toMatchObject({ tipo: 'Torre', material: 'Acero', altura_m: 30 });
+  });
+  it('sugerir limita el viento al de diseño', async () => {
+    const e = { ...base(), viento_diseno_kmh: 50 };
+    const { servicio } = armar(e, { viento_max_kmh: 90, lluvia_max_mm: 20, justificacion: 'x', modelo: 'm' });
+    const r = await servicio.sugerir(1);
+    expect(r.viento_max_kmh).toBe(50);
+    expect(r.justificacion).toContain('viento de diseño');
+  });
+  it('si la IA falla: 503 con mensaje amigable', async () => {
+    const { servicio } = armar(base(), undefined, Object.assign(new Error('x'), { status: 503 }));
+    await expect(servicio.sugerir(1)).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
+describe('umbralEfectivo', () => {
+  it('usa el umbral de la estructura si tiene ambos valores', () => {
+    expect(umbralEfectivo({ umbral_viento_kmh: 50, umbral_lluvia_mm: 10 })).toEqual({ viento_max_kmh: 50, lluvia_max_mm: 10 });
+  });
+  it('sin umbral o incompleto: undefined (no se vigila)', () => {
+    expect(umbralEfectivo({ umbral_viento_kmh: null, umbral_lluvia_mm: null })).toBeUndefined();
+    expect(umbralEfectivo({ umbral_viento_kmh: 50, umbral_lluvia_mm: null })).toBeUndefined();
+  });
+});

@@ -33,6 +33,35 @@ export class Estructura {
   @Column({ length: 50, default: 'Sin Riesgo' })
   estado_riesgo: string;
 
+  // --- Ficha técnica (opcional): sirve para estimar cuánto aguanta la estructura ---
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  material: string | null;
+
+  @Column('decimal', { precision: 7, scale: 2, nullable: true, transformer: decimalANumero })
+  altura_m: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  anio_construccion: number | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  estado_conservacion: string | null;
+
+  // Viento máximo (km/h) para el que fue diseñada, según plano o ingeniero.
+  @Column({ type: 'int', nullable: true })
+  viento_diseno_kmh: number | null;
+
+  @Column({ type: 'varchar', length: 1000, nullable: true })
+  descripcion_tecnica: string | null;
+
+  // --- Umbral PROPIO de esta estructura (opcional) ---
+  // Si ambos están definidos, la vigilancia climática usa estos valores en vez del umbral
+  // de su tipo. Se fijan solo desde la pantalla de Umbrales (nunca por el PUT de la estructura).
+  @Column({ type: 'int', nullable: true })
+  umbral_viento_kmh: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  umbral_lluvia_mm: number | null;
+
   // Baja lógica (RF06): false = dada de baja, sigue existiendo para el historial.
   @Column({ default: true })
   activo: boolean;

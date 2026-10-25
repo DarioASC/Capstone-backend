@@ -2,7 +2,6 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Estructura } from '../estructuras/estructura.entity';
-import { Umbral } from '../umbrales/umbral.entity';
 import { ClimaService } from '../clima/clima.service';
 import { AlertasService } from '../alertas/alertas.service';
 
@@ -23,6 +22,21 @@ export interface ResumenEvaluacion {
   errores: { estructura_id: number; motivo: string }[];
 }
 
+export interface UmbralEfectivo {
+  viento_max_kmh: number;
+  lluvia_max_mm: number;
+}
+
+// Solo vale el umbral propio de cada estructura (ambos valores). Sin él, no se vigila.
+export function umbralEfectivo(
+  estructura: Pick<Estructura, 'umbral_viento_kmh' | 'umbral_lluvia_mm'>,
+): UmbralEfectivo | undefined {
+  const v = estructura.umbral_viento_kmh;
+  const l = estructura.umbral_lluvia_mm;
+  if (v === null || v === undefined || l === null || l === undefined) return undefined;
+  return { viento_max_kmh: v, lluvia_max_mm: l };
+}
+
 @Injectable()
 export class RiesgosService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RiesgosService.name);
@@ -31,7 +45,6 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     @InjectRepository(Estructura) private estructurasRepo: Repository<Estructura>,
-    @InjectRepository(Umbral) private umbralesRepo: Repository<Umbral>,
     private alertas: AlertasService,
     private clima: ClimaService,
   ) {}
@@ -62,11 +75,9 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
     };
     try {
       const estructuras = await this.estructurasRepo.find({ where: { activo: true }, relations: { tipo_estructura: true } });
-      const umbrales = await this.umbralesRepo.find({ relations: { tipo_estructura: true } });
-      const umbralPorTipo = new Map(umbrales.map(u => [u.tipo_estructura.id, u]));
 
       for (const estructura of estructuras) {
-        const umbral = estructura.tipo_estructura ? umbralPorTipo.get(estructura.tipo_estructura.id) : undefined;
+        const umbral = umbralEfectivo(estructura);
         if (!umbral) {
           resumen.sin_umbral_configurado++;
           continue;
@@ -88,7 +99,7 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async evaluarUna(estructura: Estructura, umbral: Umbral, resumen: ResumenEvaluacion) {
+  private async evaluarUna(estructura: Estructura, umbral: UmbralEfectivo, resumen: ResumenEvaluacion) {
     const condicion = await this.clima.obtenerCondicion(estructura.latitud, estructura.longitud);
     const excedeViento = condicion.viento_kmh > umbral.viento_max_kmh;
     const excedeLluvia = condicion.lluvia_mm > umbral.lluvia_max_mm;

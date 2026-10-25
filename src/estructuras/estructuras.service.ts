@@ -5,6 +5,7 @@ import { Estructura } from './estructura.entity';
 import { TipoEstructura } from '../tipos-estructura/tipo-estructura.entity';
 import { Empresa } from '../empresas/empresa.entity';
 import { Actor, veTodo } from '../auth/actor';
+import { validarFicha } from './ficha-tecnica';
 
 @Injectable()
 export class EstructurasService {
@@ -88,6 +89,8 @@ export class EstructurasService {
     if (dto && 'empresa_id' in dto) {
       campos.empresa = (await this.resolverEmpresa(dto.empresa_id)) as Empresa;
     }
+    // Ficha técnica (todos los campos son opcionales; solo se tocan los que vienen en el body)
+    Object.assign(campos, validarFicha(dto));
     return campos;
   }
 

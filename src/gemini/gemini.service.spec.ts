@@ -43,3 +43,41 @@ describe('GeminiService.analizarFoto (sin red real)', () => {
     await expect(servicio.analizarFoto(Buffer.from('foto'), 'image/jpeg')).rejects.toThrow(/no devolvió contenido/);
   });
 });
+describe('GeminiService.sugerirUmbral (sin red real)', () => {
+  const ficha: any = {
+    nombre: 'Torre Norte', tipo: 'Torre', latitud: -33.4, longitud: -70.6, material: 'Acero', altura_m: 40,
+    anio_construccion: 1998, estado_conservacion: 'Regular', viento_diseno_kmh: 120, descripcion_tecnica: null,
+  };
+
+  it('respuesta válida: devuelve enteros y la justificación', async () => {
+    const s = conRespuestaFalsa(JSON.stringify({ viento_max_kmh: 62.4, lluvia_max_mm: 25, justificacion: 'Torre alta y antigua.' }));
+    const r = await s.sugerirUmbral(ficha);
+    expect(r).toMatchObject({ viento_max_kmh: 62, lluvia_max_mm: 25, justificacion: 'Torre alta y antigua.' });
+    expect(r.modelo).toBeTruthy();
+  });
+
+  it('valores fuera de rango: se rechazan', async () => {
+    const s = conRespuestaFalsa(JSON.stringify({ viento_max_kmh: 900, lluvia_max_mm: 25, justificacion: 'x' }));
+    await expect(s.sugerirUmbral(ficha)).rejects.toThrow(/fuera de rango/);
+  });
+
+  it('JSON malformado: error claro', async () => {
+    await expect(conRespuestaFalsa('no{json').sugerirUmbral(ficha)).rejects.toThrow(/JSON válido/);
+  });
+
+  it('el prompt incluye los datos de la ficha', async () => {
+    const generateContent = vi.fn(async () => ({ text: JSON.stringify({ viento_max_kmh: 60, lluvia_max_mm: 20, justificacion: 'ok' }) }));
+    const s = new GeminiService();
+    (s as any).cliente = { models: { generateContent } };
+    await s.sugerirUmbral(ficha);
+    const texto = (generateContent.mock.calls[0] as any)[0].contents[0].text;
+    expect(texto).toContain('Torre Norte');
+    expect(texto).toContain('Acero');
+    expect(texto).toContain('120 km/h');
+  });
+
+  it('sin clave: error claro', async () => {
+    delete process.env.GEMINI_API_KEY;
+    await expect(new GeminiService().sugerirUmbral(ficha)).rejects.toThrow('GEMINI_API_KEY');
+  });
+});
