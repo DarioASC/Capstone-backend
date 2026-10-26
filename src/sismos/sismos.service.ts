@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfiguracionService } from '../configuracion/configuracion.service';
 
 export interface Sismo {
   id: string;            // id del evento en USGS (sirve para no alertar dos veces el mismo)
@@ -40,7 +41,20 @@ export function distanciaKm(lat1: number, lon1: number, lat2: number, lon2: numb
 export class SismosService {
   private readonly logger = new Logger(SismosService.name);
 
-  async recientes(config: ConfigSismos = configSismos(), ahora: Date = new Date()): Promise<Sismo[]> {
+  constructor(@Optional() private readonly config?: ConfiguracionService) {}
+
+  // Parámetros vigentes: panel > .env > valores por defecto.
+  async configuracion(): Promise<ConfigSismos> {
+    if (!this.config) return configSismos();
+    return {
+      magnitudMinima: await this.config.obtenerNumero('SISMOS_MAGNITUD_MIN', 4.5),
+      radioKm: await this.config.obtenerNumero('SISMOS_RADIO_KM', 150),
+      ventanaHoras: await this.config.obtenerNumero('SISMOS_VENTANA_HORAS', 6),
+    };
+  }
+
+  async recientes(config?: ConfigSismos, ahora: Date = new Date()): Promise<Sismo[]> {
+    config = config ?? await this.configuracion();
     const desde = new Date(ahora.getTime() - config.ventanaHoras * 3_600_000).toISOString();
     const url =
       `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson` +

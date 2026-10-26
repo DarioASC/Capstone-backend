@@ -45,7 +45,7 @@ describe('RiesgosService: alertas sísmicas', () => {
     const estructura: any = { id: 1, nombre: 'Torre', latitud: -33.45, longitud: -70.66, activo: true, estado_riesgo: 'Sin Riesgo', tipo_estructura: null };
     const estructurasRepo: any = { find: vi.fn(async () => [estructura]) };
     const alertas: any = { crear: vi.fn(async () => ({})), existeEvento: vi.fn(async () => yaAlertado) };
-    const sismos: any = { recientes: vi.fn(async () => { if (recientes instanceof Error) throw recientes; return recientes; }) };
+    const sismos: any = { configuracion: vi.fn(async () => ({ magnitudMinima: 4.5, radioKm: 150, ventanaHoras: 6 })), recientes: vi.fn(async () => { if (recientes instanceof Error) throw recientes; return recientes; }) };
     const clima: any = {};
     return { svc: new RiesgosService(estructurasRepo, alertas, clima, sismos), alertas };
   }

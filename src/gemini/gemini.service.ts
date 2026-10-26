@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfiguracionService } from '../configuracion/configuracion.service';
 import { GoogleGenAI, Type } from '@google/genai';
 import { NivelDano } from '../diagnosticos/diagnostico.entity';
 
@@ -108,13 +109,16 @@ Responde solo con el JSON pedido.`;
 @Injectable()
 export class GeminiService {
   private readonly logger = new Logger(GeminiService.name);
-  private readonly cliente: GoogleGenAI | null;
+  private cliente: GoogleGenAI | null;
+  private claveUsada: string | undefined;
   private readonly modelo = process.env.GEMINI_MODEL || 'gemini-flash-latest';
   // Si el modelo principal sigue saturado tras los reintentos, se prueba este.
   private readonly modeloRespaldo = process.env.GEMINI_MODEL_RESPALDO || 'gemini-flash-lite-latest';
 
-  constructor() {
+  // `config` es opcional: con él, la clave y los modelos pueden cambiarse desde el panel sin reiniciar.
+  constructor(@Optional() private readonly config?: ConfiguracionService) {
     const apiKey = process.env.GEMINI_API_KEY;
+    this.claveUsada = apiKey;
     // Si falta la clave, dejamos el cliente en null: analizarFoto() lo detecta y
     // lanza un error claro, que InspeccionesService convierte en estado ERROR
     // (en vez de tumbar el backend completo al arrancar).
@@ -122,10 +126,6 @@ export class GeminiService {
   }
 
   async analizarFoto(buffer: Buffer, mime: string): Promise<ResultadoAnalisisIA> {
-    if (!this.cliente) {
-      throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
-    }
-
     const { respuesta, modeloUsado } = await this.generarConReintentos(
       [
         { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
@@ -164,20 +164,34 @@ export class GeminiService {
     };
   }
 
+  // La clave puede cambiar desde el panel: se recrea el cliente solo si cambió.
+  private async resolverCliente(): Promise<GoogleGenAI | null> {
+    if (!this.config) return this.cliente;
+    const clave = await this.config.obtener('GEMINI_API_KEY');
+    if (clave !== this.claveUsada) {
+      this.cliente = clave ? new GoogleGenAI({ apiKey: clave }) : null;
+      this.claveUsada = clave;
+    }
+    return this.cliente;
+  }
+
   // Llama a Gemini con reintentos ante errores temporales y, si el modelo principal sigue
   // saturado, prueba el de respaldo. Lo usan tanto el análisis de fotos como las sugerencias.
   private async generarConReintentos(contents: any[], config: any): Promise<{ respuesta: any; modeloUsado: string }> {
-    if (!this.cliente) {
+    const cliente = await this.resolverCliente();
+    if (!cliente) {
       throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
     }
-    const modelos = [this.modelo];
-    if (this.modeloRespaldo && this.modeloRespaldo !== this.modelo) modelos.push(this.modeloRespaldo);
+    const principal = (await this.config?.obtener('GEMINI_MODEL')) || this.modelo;
+    const respaldo = (await this.config?.obtener('GEMINI_MODEL_RESPALDO')) || this.modeloRespaldo;
+    const modelos = [principal];
+    if (respaldo && respaldo !== principal) modelos.push(respaldo);
 
     let ultimoError: any;
     for (const modelo of modelos) {
       for (let intento = 1; intento <= INTENTOS_POR_MODELO; intento++) {
         try {
-          const respuesta = await this.cliente.models.generateContent({ model: modelo, contents, config });
+          const respuesta = await cliente.models.generateContent({ model: modelo, contents, config });
           return { respuesta, modeloUsado: modelo };
         } catch (error: any) {
           ultimoError = error;

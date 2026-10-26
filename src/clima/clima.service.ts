@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfiguracionService } from '../configuracion/configuracion.service';
 
 export interface CondicionClimatica {
   viento_kmh: number;          // viento sostenido a la altura de la estructura
@@ -26,12 +27,18 @@ export function alturaDeViento(alturaEstructuraM?: number | null): 10 | 80 | 120
 export class ClimaService {
   private readonly logger = new Logger(ClimaService.name);
 
+  constructor(@Optional() private readonly config?: ConfiguracionService) {}
+
   async obtenerCondicion(latitud: number, longitud: number, alturaEstructuraM?: number | null): Promise<CondicionClimatica> {
     const altura = alturaDeViento(alturaEstructuraM);
     const variableViento = altura === 10 ? 'wind_speed_10m' : `wind_speed_${altura}m`;
+    // Con clave comercial (opcional, desde el panel) se usa el servidor de pago de Open-Meteo.
+    const clave = await this.config?.obtener('CLIMA_API_KEY');
+    const host = clave ? 'customer-api.open-meteo.com' : 'api.open-meteo.com';
     const url =
-      `https://api.open-meteo.com/v1/forecast?latitude=${latitud}&longitude=${longitud}` +
-      `&current=${variableViento},wind_gusts_10m,precipitation&wind_speed_unit=kmh&precipitation_unit=mm`;
+      `https://${host}/v1/forecast?latitude=${latitud}&longitude=${longitud}` +
+      `&current=${variableViento},wind_gusts_10m,precipitation&wind_speed_unit=kmh&precipitation_unit=mm` +
+      (clave ? `&apikey=${encodeURIComponent(clave)}` : '');
 
     const respuesta = await fetch(url);
     if (!respuesta.ok) {

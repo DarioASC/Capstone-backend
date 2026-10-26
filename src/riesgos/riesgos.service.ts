@@ -4,7 +4,7 @@ import { Repository } from 'typeorm';
 import { Estructura } from '../estructuras/estructura.entity';
 import { ClimaService } from '../clima/clima.service';
 import { AlertasService } from '../alertas/alertas.service';
-import { SismosService, Sismo, configSismos, distanciaKm } from '../sismos/sismos.service';
+import { SismosService, Sismo, distanciaKm } from '../sismos/sismos.service';
 
 // Estos dos valores los pone y quita SOLO este servicio automáticamente.
 // 'Precaucion' y 'Peligro' (ver estructuras.service.ts) son criterio manual del
@@ -108,7 +108,7 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
   // Un fallo aquí nunca afecta a la vigilancia climática. No cambia el estado de riesgo de la
   // estructura (eso es criterio del administrador); solo emite la alerta, una vez por sismo.
   private async evaluarSismos(estructuras: Estructura[], resumen: ResumenEvaluacion) {
-    const config = configSismos();
+    const config = await this.sismos.configuracion();
     let recientes: Sismo[];
     try {
       recientes = await this.sismos.recientes(config);

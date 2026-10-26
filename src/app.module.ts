@@ -26,6 +26,8 @@ import { UmbralesModule } from './umbrales/umbrales.module';
 import { AlertasModule } from './alertas/alertas.module';
 import { RiesgosModule } from './riesgos/riesgos.module';
 import { ReportesModule } from './reportes/reportes.module';
+import { ConfiguracionModule } from './configuracion/configuracion.module';
+import { ConfiguracionApi } from './configuracion/configuracion.entity';
 import { BrokerModule } from './broker/broker.module';
 import { AuthModule } from './auth/auth.module';
 import { GatewayGuard } from './auth/gateway.guard';
@@ -45,7 +47,7 @@ import { APP_GUARD } from '@nestjs/core';
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
       
       // 3. Agregamos TODAS las entidades al arreglo
-      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico, ObservacionEstructura],
+      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico, ObservacionEstructura, ConfiguracionApi],
       
       synchronize: true, 
     }),
@@ -63,6 +65,7 @@ import { APP_GUARD } from '@nestjs/core';
     AlertasModule,
     RiesgosModule,
     BrokerModule,
+    ConfiguracionModule,
     ReportesModule,
   ],
   controllers: [AppController],
