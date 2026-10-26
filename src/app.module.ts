@@ -43,8 +43,9 @@ import { APP_GUARD } from '@nestjs/core';
       username: process.env.DB_USER ?? 'root',
       password: process.env.DB_PASSWORD ?? 'root',
       database: process.env.DB_NAME ?? 'sride_db',
-      // Azure Database for MySQL exige TLS: DB_SSL=true.
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
+ 
+      // TiDB Cloud también exige TLS 1.2 como mínimo.
+      ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2', rejectUnauthorized: true } : undefined,
       
       // 3. Agregamos TODAS las entidades al arreglo
       entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico, ObservacionEstructura, ConfiguracionApi],
