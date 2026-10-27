@@ -54,3 +54,9 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Fotos de inspecciones subidas en desarrollo (ya se guardan en la base de datos)
+/uploads
+
+# Archivo temporal del compilador de TypeScript
+*.tsbuildinfo
