@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Foto } from './almacenamiento/foto.entity';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -48,7 +49,7 @@ import { APP_GUARD } from '@nestjs/core';
       ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2', rejectUnauthorized: true } : undefined,
       
       // 3. Agregamos TODAS las entidades al arreglo
-      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico, ObservacionEstructura, ConfiguracionApi],
+      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico, ObservacionEstructura, ConfiguracionApi, Foto],
       
       synchronize: true, 
     }),
