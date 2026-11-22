@@ -1,8 +1,10 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany, OneToOne, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 import { Empresa } from '../empresas/empresa.entity';
 import { TipoEstructura } from '../tipos-estructura/tipo-estructura.entity';
 import { Alerta } from '../alertas/alerta.entity';
 import { Inspeccion } from '../inspecciones/inspeccion.entity';
+import { FichaTecnicaEstructura } from './ficha-tecnica.entity';
+import { UmbralEstructura } from './umbral-estructura.entity';
 
 // MySQL devuelve los DECIMAL como texto ("-33.45000000"). Este transformer los
 // convierte a número para que la API entregue latitud/longitud como number.
@@ -33,34 +35,13 @@ export class Estructura {
   @Column({ length: 50, default: 'Sin Riesgo' })
   estado_riesgo: string;
 
-  // --- Ficha técnica (opcional): sirve para estimar cuánto aguanta la estructura ---
-  @Column({ type: 'varchar', length: 30, nullable: true })
-  material: string | null;
+  // Ficha técnica y umbral propio: viven en sus propias tablas (relación 1:1, opcionales).
+  // Se cargan solo cuando hacen falta (relations: { ficha: true, umbral: true }).
+  @OneToOne(() => FichaTecnicaEstructura, ficha => ficha.estructura)
+  ficha: FichaTecnicaEstructura | null;
 
-  @Column('decimal', { precision: 7, scale: 2, nullable: true, transformer: decimalANumero })
-  altura_m: number | null;
-
-  @Column({ type: 'int', nullable: true })
-  anio_construccion: number | null;
-
-  @Column({ type: 'varchar', length: 20, nullable: true })
-  estado_conservacion: string | null;
-
-  // Viento máximo (km/h) para el que fue diseñada, según plano o ingeniero.
-  @Column({ type: 'int', nullable: true })
-  viento_diseno_kmh: number | null;
-
-  @Column({ type: 'varchar', length: 1000, nullable: true })
-  descripcion_tecnica: string | null;
-
-  // --- Umbral PROPIO de esta estructura (opcional) ---
-  // Si ambos están definidos, la vigilancia climática usa estos valores en vez del umbral
-  // de su tipo. Se fijan solo desde la pantalla de Umbrales (nunca por el PUT de la estructura).
-  @Column({ type: 'int', nullable: true })
-  umbral_viento_kmh: number | null;
-
-  @Column({ type: 'int', nullable: true })
-  umbral_lluvia_mm: number | null;
+  @OneToOne(() => UmbralEstructura, umbral => umbral.estructura)
+  umbral: UmbralEstructura | null;
 
   // Baja lógica (RF06): false = dada de baja, sigue existiendo para el historial.
   @Column({ default: true })

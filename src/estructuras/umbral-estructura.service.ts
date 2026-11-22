@@ -2,10 +2,11 @@ import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableE
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Estructura } from './estructura.entity';
+import { UmbralEstructura } from './umbral-estructura.entity';
 import { ClimaService } from '../clima/clima.service';
 import { GeminiService, esErrorTransitorio } from '../gemini/gemini.service';
 
-const VIENTO_MAX_RAZONABLE = 400; // mismos límites que el umbral por tipo
+const VIENTO_MAX_RAZONABLE = 400; // km/h: por encima es casi seguro un error de tipeo
 const LLUVIA_MAX_RAZONABLE = 1000;
 
 // Umbral de una estructura: es el ÚNICO que se usa para vigilarla.
@@ -16,6 +17,7 @@ export class UmbralEstructuraService {
 
   constructor(
     @InjectRepository(Estructura) private repo: Repository<Estructura>,
+    @InjectRepository(UmbralEstructura) private umbralesRepo: Repository<UmbralEstructura>,
     private gemini: GeminiService,
     private clima: ClimaService,
   ) {}
@@ -32,28 +34,32 @@ export class UmbralEstructuraService {
   }
 
   private async cargar(id: number): Promise<Estructura> {
-    const e = await this.repo.findOne({ where: { id }, relations: { tipo_estructura: true } });
+    const e = await this.repo.findOne({ where: { id }, relations: { tipo_estructura: true, ficha: true, umbral: true } });
     if (!e || e.activo === false) throw new NotFoundException('Estructura no encontrada.');
     return e;
   }
 
   private respuesta(e: Estructura) {
-    return { id: e.id, umbral_viento_kmh: e.umbral_viento_kmh, umbral_lluvia_mm: e.umbral_lluvia_mm };
+    return { id: e.id, umbral_viento_kmh: e.umbral?.umbral_viento_kmh ?? null, umbral_lluvia_mm: e.umbral?.umbral_lluvia_mm ?? null };
   }
 
+  // Crea o actualiza la fila de umbral de la estructura (relación 1:1).
   async fijar(id: number, dto: any) {
     const e = await this.cargar(id);
-    e.umbral_viento_kmh = this.entero(dto?.viento_max_kmh, 'El viento máximo', VIENTO_MAX_RAZONABLE);
-    e.umbral_lluvia_mm = this.entero(dto?.lluvia_max_mm, 'La lluvia máxima', LLUVIA_MAX_RAZONABLE);
-    await this.repo.save(e);
+    const viento = this.entero(dto?.viento_max_kmh, 'El viento máximo', VIENTO_MAX_RAZONABLE);
+    const lluvia = this.entero(dto?.lluvia_max_mm, 'La lluvia máxima', LLUVIA_MAX_RAZONABLE);
+    const umbral = e.umbral ?? this.umbralesRepo.create({ estructura: e });
+    umbral.umbral_viento_kmh = viento;
+    umbral.umbral_lluvia_mm = lluvia;
+    e.umbral = await this.umbralesRepo.save(umbral);
     return this.respuesta(e);
   }
 
+  // Quitar el umbral = borrar su fila: la estructura deja de vigilarse.
   async quitar(id: number) {
     const e = await this.cargar(id);
-    e.umbral_viento_kmh = null;
-    e.umbral_lluvia_mm = null;
-    await this.repo.save(e);
+    if (e.umbral) await this.umbralesRepo.remove(e.umbral);
+    e.umbral = null;
     return this.respuesta(e);
   }
 
@@ -61,7 +67,7 @@ export class UmbralEstructuraService {
   async climaActual(id: number) {
     const e = await this.cargar(id);
     try {
-      return await this.clima.obtenerCondicion(Number(e.latitud), Number(e.longitud), e.altura_m !== null && e.altura_m !== undefined ? Number(e.altura_m) : null);
+      return await this.clima.obtenerCondicion(Number(e.latitud), Number(e.longitud), e.ficha?.altura_m != null ? Number(e.ficha.altura_m) : null);
     } catch (error: any) {
       this.logger.warn(`No se pudo obtener el clima de la estructura ${id}: ${error?.message}`);
       throw new ServiceUnavailableException('No se pudo consultar el clima en este momento.');
@@ -71,7 +77,8 @@ export class UmbralEstructuraService {
   // No guarda nada: solo propone. El administrador decide si lo acepta (PUT).
   async sugerir(id: number) {
     const e = await this.cargar(id);
-    const hayFicha = [e.material, e.altura_m, e.anio_construccion, e.estado_conservacion, e.viento_diseno_kmh, e.descripcion_tecnica]
+    const f = e.ficha;
+    const hayFicha = [f?.material, f?.altura_m, f?.anio_construccion, f?.estado_conservacion, f?.viento_diseno_kmh, f?.descripcion_tecnica]
       .some(v => v !== null && v !== undefined && v !== '');
     if (!hayFicha) {
       throw new BadRequestException('Completa al menos un dato de la ficha técnica (material, altura, estado…) para poder sugerir un umbral.');
@@ -83,17 +90,17 @@ export class UmbralEstructuraService {
         tipo: e.tipo_estructura?.nombre ?? null,
         latitud: Number(e.latitud),
         longitud: Number(e.longitud),
-        material: e.material ?? null,
-        altura_m: e.altura_m !== null && e.altura_m !== undefined ? Number(e.altura_m) : null,
-        anio_construccion: e.anio_construccion ?? null,
-        estado_conservacion: e.estado_conservacion ?? null,
-        viento_diseno_kmh: e.viento_diseno_kmh ?? null,
-        descripcion_tecnica: e.descripcion_tecnica ?? null,
+        material: f?.material ?? null,
+        altura_m: f?.altura_m != null ? Number(f.altura_m) : null,
+        anio_construccion: f?.anio_construccion ?? null,
+        estado_conservacion: f?.estado_conservacion ?? null,
+        viento_diseno_kmh: f?.viento_diseno_kmh ?? null,
+        descripcion_tecnica: f?.descripcion_tecnica ?? null,
       });
       // Nunca sugerir un viento mayor al que la estructura fue diseñada para resistir.
-      if (e.viento_diseno_kmh && s.viento_max_kmh > e.viento_diseno_kmh) {
-        s.viento_max_kmh = e.viento_diseno_kmh;
-        s.justificacion += ` (Ajustado al viento de diseño de ${e.viento_diseno_kmh} km/h.)`;
+      if (f?.viento_diseno_kmh && s.viento_max_kmh > f.viento_diseno_kmh) {
+        s.viento_max_kmh = f.viento_diseno_kmh;
+        s.justificacion += ` (Ajustado al viento de diseño de ${f.viento_diseno_kmh} km/h.)`;
       }
       return s;
     } catch (error: any) {

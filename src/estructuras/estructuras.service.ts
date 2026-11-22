@@ -2,10 +2,11 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Estructura } from './estructura.entity';
+import { FichaTecnicaEstructura } from './ficha-tecnica.entity';
 import { TipoEstructura } from '../tipos-estructura/tipo-estructura.entity';
 import { Empresa } from '../empresas/empresa.entity';
 import { Actor, veTodo } from '../auth/actor';
-import { validarFicha } from './ficha-tecnica';
+import { validarFicha, FichaTecnica } from './ficha-tecnica';
 
 @Injectable()
 export class EstructurasService {
@@ -16,13 +17,49 @@ export class EstructurasService {
     private tiposRepo: Repository<TipoEstructura>,
     @InjectRepository(Empresa)
     private empresasRepo: Repository<Empresa>,
+    @InjectRepository(FichaTecnicaEstructura)
+    private fichasRepo: Repository<FichaTecnicaEstructura>,
   ) {}
 
-  private static readonly CON_TIPO = { tipo_estructura: true, empresa: true };
+  private static readonly CON_TIPO = { tipo_estructura: true, empresa: true, ficha: true, umbral: true };
 
   // Del Empresa solo salen id y nombre (nunca RUT, dirección ni teléfono).
+  // La ficha técnica y el umbral viven en tablas propias, pero la API los entrega "planos"
+  // dentro de la estructura (material, altura_m, umbral_viento_kmh...), igual que siempre,
+  // para que el frontend no dependa de cómo se normalizó la base.
   private aVista(e: Estructura) {
-    return { ...e, empresa: e.empresa ? { id: e.empresa.id, nombre: e.empresa.nombre } : null };
+    const { ficha, umbral, ...resto } = e;
+    return {
+      ...resto,
+      empresa: e.empresa ? { id: e.empresa.id, nombre: e.empresa.nombre } : null,
+      material: ficha?.material ?? null,
+      altura_m: ficha?.altura_m ?? null,
+      anio_construccion: ficha?.anio_construccion ?? null,
+      estado_conservacion: ficha?.estado_conservacion ?? null,
+      viento_diseno_kmh: ficha?.viento_diseno_kmh ?? null,
+      descripcion_tecnica: ficha?.descripcion_tecnica ?? null,
+      umbral_viento_kmh: umbral?.umbral_viento_kmh ?? null,
+      umbral_lluvia_mm: umbral?.umbral_lluvia_mm ?? null,
+    };
+  }
+
+  // Guarda los cambios de la ficha técnica en su tabla (1:1). Solo se tocan los campos que
+  // vinieron en el body; si tras el cambio la ficha queda vacía, la fila se elimina.
+  private async guardarFicha(estructura: Estructura, cambios: Partial<FichaTecnica>) {
+    if (Object.keys(cambios).length === 0) return;
+    const existente = estructura.ficha ?? null;
+    const ficha: FichaTecnicaEstructura = existente ?? this.fichasRepo.create({
+      estructura, material: null, altura_m: null, anio_construccion: null,
+      estado_conservacion: null, viento_diseno_kmh: null, descripcion_tecnica: null,
+    });
+    Object.assign(ficha, cambios);
+    const vacia = [ficha.material, ficha.altura_m, ficha.anio_construccion, ficha.estado_conservacion,
+      ficha.viento_diseno_kmh, ficha.descripcion_tecnica].every(v => v === null || v === undefined);
+    if (vacia) {
+      if (existente) await this.fichasRepo.remove(existente);
+      return;
+    }
+    await this.fichasRepo.save(ficha);
   }
 
   private async resolverEmpresa(id: any): Promise<Empresa | null> {
@@ -89,8 +126,6 @@ export class EstructurasService {
     if (dto && 'empresa_id' in dto) {
       campos.empresa = (await this.resolverEmpresa(dto.empresa_id)) as Empresa;
     }
-    // Ficha técnica (todos los campos son opcionales; solo se tocan los que vienen en el body)
-    Object.assign(campos, validarFicha(dto));
     return campos;
   }
 
@@ -130,15 +165,20 @@ export class EstructurasService {
 
   async create(dto: any) {
     const campos = await this.armarCampos(dto, true);
+    const ficha = validarFicha(dto); // se valida ANTES de guardar nada
     const guardada = await this.repo.save(this.repo.create(campos));
+    await this.guardarFicha({ ...guardada, ficha: null } as Estructura, ficha);
     return this.aVista(await this.cargar(guardada.id));
   }
 
   async update(id: number, dto: any) {
     const estructura = await this.cargar(id);
     const campos = await this.armarCampos(dto, false);
-    Object.assign(estructura, campos);
-    await this.repo.save(estructura);
+    const ficha = validarFicha(dto); // se valida ANTES de guardar nada
+    const { ficha: fichaActual, umbral, ...propios } = estructura;
+    Object.assign(propios, campos);
+    await this.repo.save(propios as Estructura);
+    await this.guardarFicha({ ...propios, ficha: fichaActual } as Estructura, ficha);
     return this.aVista(await this.cargar(id));
   }
 

@@ -6,11 +6,12 @@ import { AppService } from './app.service';
 
 // 1. Entidades
 import { Estructura } from './estructuras/estructura.entity';
+import { FichaTecnicaEstructura } from './estructuras/ficha-tecnica.entity';
+import { UmbralEstructura } from './estructuras/umbral-estructura.entity';
 import { Usuario } from './usuarios/usuario.entity';
 import { Empresa } from './empresas/empresa.entity';
 import { TipoEstructura } from './tipos-estructura/tipo-estructura.entity';
 import { Inspeccion } from './inspecciones/inspeccion.entity'; 
-import { Umbral } from './umbrales/umbral.entity';
 import { Alerta } from './alertas/alerta.entity';
 import { ObservacionEstructura } from './estructuras/observacion.entity';
 import { Diagnostico } from './diagnosticos/diagnostico.entity';
@@ -23,7 +24,6 @@ import { InspeccionesModule } from './inspecciones/inspecciones.module';
 import { TiposEstructuraModule } from './tipos-estructura/tipos-estructura.module';
 import { DiagnosticosModule } from './diagnosticos/diagnosticos.module';
 import { ClimaModule } from './clima/clima.module';
-import { UmbralesModule } from './umbrales/umbrales.module';
 import { AlertasModule } from './alertas/alertas.module';
 import { RiesgosModule } from './riesgos/riesgos.module';
 import { ReportesModule } from './reportes/reportes.module';
@@ -43,13 +43,13 @@ import { APP_GUARD } from '@nestjs/core';
       port: Number(process.env.DB_PORT ?? 3306),
       username: process.env.DB_USER ?? 'root',
       password: process.env.DB_PASSWORD ?? 'root',
-      database: process.env.DB_NAME ?? 'sride_db',
+      database: process.env.DB_NAME ?? 'srife_db',
  
       // TiDB Cloud también exige TLS 1.2 como mínimo.
       ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2', rejectUnauthorized: true } : undefined,
       
       // 3. Agregamos TODAS las entidades al arreglo
-      entities: [Estructura, Usuario, Empresa, TipoEstructura, Inspeccion, Umbral, Alerta, Diagnostico, ObservacionEstructura, ConfiguracionApi, Foto],
+      entities: [Estructura, FichaTecnicaEstructura, UmbralEstructura, Usuario, Empresa, TipoEstructura, Inspeccion, Alerta, Diagnostico, ObservacionEstructura, ConfiguracionApi, Foto],
       
       synchronize: true, 
     }),
@@ -63,7 +63,6 @@ import { APP_GUARD } from '@nestjs/core';
     TiposEstructuraModule,
     DiagnosticosModule,
     ClimaModule,
-    UmbralesModule,
     AlertasModule,
     RiesgosModule,
     BrokerModule,

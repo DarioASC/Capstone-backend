@@ -31,10 +31,10 @@ export interface UmbralEfectivo {
 
 // Solo vale el umbral propio de cada estructura (ambos valores). Sin él, no se vigila.
 export function umbralEfectivo(
-  estructura: Pick<Estructura, 'umbral_viento_kmh' | 'umbral_lluvia_mm'>,
+  estructura: { umbral?: { umbral_viento_kmh: number | null; umbral_lluvia_mm: number | null } | null },
 ): UmbralEfectivo | undefined {
-  const v = estructura.umbral_viento_kmh;
-  const l = estructura.umbral_lluvia_mm;
+  const v = estructura.umbral?.umbral_viento_kmh;
+  const l = estructura.umbral?.umbral_lluvia_mm;
   if (v === null || v === undefined || l === null || l === undefined) return undefined;
   return { viento_max_kmh: v, lluvia_max_mm: l };
 }
@@ -63,8 +63,8 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
     if (this.temporizador) clearInterval(this.temporizador);
   }
 
-  // RF01 + RF02, de punta a punta: cruza cada estructura activa con el umbral de
-  // su tipo, consulta el clima real, y si se excede genera la Alerta y sube el
+  // RF01 + RF02, de punta a punta: cruza cada estructura activa con su
+  // umbral propio, consulta el clima real, y si se excede genera la Alerta y sube el
   // estado a "En Riesgo". Si el clima ya volvió a la normalidad, lo revierte.
   // Nunca lanza: los errores de una estructura no deben tumbar a las demás ni al cron.
   async evaluarTodas(): Promise<ResumenEvaluacion> {
@@ -77,7 +77,7 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
       estructuras_evaluadas: 0, sin_umbral_configurado: 0, alertas_generadas: 0, alertas_sismicas: 0, vueltas_a_la_normalidad: 0, errores: [],
     };
     try {
-      const estructuras = await this.estructurasRepo.find({ where: { activo: true }, relations: { tipo_estructura: true } });
+      const estructuras = await this.estructurasRepo.find({ where: { activo: true }, relations: { tipo_estructura: true, ficha: true, umbral: true } });
 
       for (const estructura of estructuras) {
         const umbral = umbralEfectivo(estructura);
@@ -139,7 +139,7 @@ export class RiesgosService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async evaluarUna(estructura: Estructura, umbral: UmbralEfectivo, resumen: ResumenEvaluacion) {
-    const condicion = await this.clima.obtenerCondicion(estructura.latitud, estructura.longitud, estructura.altura_m);
+    const condicion = await this.clima.obtenerCondicion(estructura.latitud, estructura.longitud, estructura.ficha?.altura_m ?? null);
     const excedeViento = condicion.viento_kmh > umbral.viento_max_kmh;
     const excedeLluvia = condicion.lluvia_mm > umbral.lluvia_max_mm;
     this.logger.log(

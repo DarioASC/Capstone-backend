@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Estructura } from './estructura.entity';
+import { FichaTecnicaEstructura } from './ficha-tecnica.entity';
+import { UmbralEstructura } from './umbral-estructura.entity';
 import { Empresa } from '../empresas/empresa.entity';
 import { TipoEstructura } from '../tipos-estructura/tipo-estructura.entity';
 import { EstructurasService } from './estructuras.service';
@@ -15,7 +17,7 @@ import { UmbralEstructuraController } from './umbral-estructura.controller';
 
 @Module({
   // TipoEstructura se necesita para validar que el tipo elegido exista.
-  imports: [TypeOrmModule.forFeature([Empresa, Estructura, TipoEstructura, ObservacionEstructura]), GeminiModule, ClimaModule],
+  imports: [TypeOrmModule.forFeature([Empresa, Estructura, TipoEstructura, ObservacionEstructura, FichaTecnicaEstructura, UmbralEstructura]), GeminiModule, ClimaModule],
   controllers: [EstructurasController, ObservacionesController, UmbralEstructuraController],
   providers: [EstructurasService, ObservacionesService, UmbralEstructuraService],
   exports: [EstructurasService],
