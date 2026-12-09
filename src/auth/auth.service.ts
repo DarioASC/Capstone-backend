@@ -36,7 +36,17 @@ export class AuthService {
 
   // --- LOGIN CON CORREO Y CONTRASEÑA ---
   async login(datos: any) {
-    const usuario = await this.usuarioRepository.findOne({ where: { email: datos.email } });
+    // Solo se aceptan textos: un objeto en el cuerpo (p. ej. {"email": {...}}) no debe llegar a la consulta.
+    const email = typeof datos?.email === 'string' ? datos.email.trim() : '';
+    const password = typeof datos?.password === 'string' ? datos.password : '';
+    if (!email || !password) {
+      throw new BadRequestException('Ingresa tu correo y tu contraseña.');
+    }
+    // Largos absurdos no pueden ser una credencial real: mismo mensaje que cualquier credencial incorrecta.
+    if (email.length > 254 || password.length > 128) {
+      throw new UnauthorizedException('Correo o contraseña incorrectos');
+    }
+    const usuario = await this.usuarioRepository.findOne({ where: { email } });
     
     if (!usuario) {
       throw new UnauthorizedException('Correo o contraseña incorrectos');
@@ -45,7 +55,7 @@ export class AuthService {
     // Cuentas creadas solo con Google no tienen password_hash: bcrypt.compare
     // fallaría con un error 500 en vez de un 401 limpio.
     const passwordValida = usuario.password_hash
-      ? await bcrypt.compare(datos.password, usuario.password_hash)
+      ? await bcrypt.compare(password, usuario.password_hash)
       : false;
     
     if (!passwordValida) {

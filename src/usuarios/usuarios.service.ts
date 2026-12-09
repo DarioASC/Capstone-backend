@@ -10,6 +10,7 @@ import { Repository, Not } from 'typeorm';
 import { Usuario, TipoUsuario } from './usuario.entity';
 import { Empresa } from '../empresas/empresa.entity';
 import * as bcrypt from 'bcrypt';
+import { errorEmail, errorNombre, errorPassword, normalizarEmail } from '../auth/validaciones';
 
 // Roles que puede tener un usuario INTERNO o EXTERNO_INVITADO (según el ERS).
 export const ROLES_VALIDOS = ['admin', 'supervisor', 'inspector'];
@@ -82,19 +83,30 @@ export class UsuariosService {
 
   // 1. FUNCIÓN DE REGISTRO
   async registrar(usuarioDto: any) {
+    // 0. Validaciones: el servidor no confía en lo que valide el navegador.
+    const dto = usuarioDto ?? {};
+    const error = errorNombre(dto.nombre) ?? errorEmail(dto.email) ?? errorPassword(dto.password);
+    if (error) throw new BadRequestException(error);
+    if (dto.acepta_terminos !== true) {
+      throw new BadRequestException('Debes aceptar los términos y la protección de datos para registrarte.');
+    }
+    const email = normalizarEmail(dto.email);
+    const existente = await this.usuarioRepository.findOne({ where: { email } });
+    if (existente) throw new ConflictException('Ya existe una cuenta con ese correo.');
+
     // 1. Encriptamos la contraseña obligatoriamente
-    const hashedPassword = await bcrypt.hash(usuarioDto.password, 10);
+    const hashedPassword = await bcrypt.hash(dto.password, 10);
 
     // 2. Creamos el usuario asignando la contraseña al campo correcto (password_hash)
     // El autoregistro público SIEMPRE crea un Cliente Externo (EXTERNO_CLIENTE),
     // y este tipo de usuario va SIN rol (rol: null), tal como lo definimos en el
     // modelo tipo Entra ID: solo INTERNO y EXTERNO_INVITADO tienen rol.
     const nuevoUsuario = this.usuarioRepository.create({
-      nombre: usuarioDto.nombre,
-      email: usuarioDto.email,
+      nombre: dto.nombre.trim(),
+      email,
       password_hash: hashedPassword,
-      acepta_terminos: usuarioDto.acepta_terminos,
-      fecha_aceptacion_terminos: usuarioDto.acepta_terminos ? new Date() : null,
+      acepta_terminos: true,
+      fecha_aceptacion_terminos: new Date(),
       rol: null,
       tipo_usuario: TipoUsuario.EXTERNO_CLIENTE
     });
